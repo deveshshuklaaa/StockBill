@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react'
 import { apiErrorMessage } from '../api/client'
+import { useToast } from './Toast'
 import { createCreditNote } from '../api/invoices'
 import { fetchWarehouses } from '../api/warehouses'
 import { formatQuantityWithUnit } from '../utils/format'
@@ -25,6 +26,9 @@ export default function CreditNotePanel({ invoice, onCreated, onClose }) {
   const [quantities, setQuantities] = useState({})
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
+  const toast = useToast()
+  // Blocking errors: prominent toast first, inline message kept as a fallback.
+  function showError(message) { setError(message); toast.error(message) }
 
   useEffect(() => {
     let active = true
@@ -41,7 +45,7 @@ export default function CreditNotePanel({ invoice, onCreated, onClose }) {
     const lineItems = (invoice.line_items || [])
       .filter((line) => Number(quantities[line.id] || 0) > 0)
       .map((line) => ({ invoice_line_item: line.id, product: line.product, quantity: Number(quantities[line.id]) }))
-    if (!lineItems.length) { setError('Enter a return quantity on at least one line.'); return }
+    if (!lineItems.length) { showError('Enter a return quantity on at least one line.'); return }
     setBusy(true)
     setError('')
     try {
@@ -50,7 +54,7 @@ export default function CreditNotePanel({ invoice, onCreated, onClose }) {
       const note = await createCreditNote(payload)
       onCreated?.(note)
     } catch (err) {
-      setError(apiErrorMessage(err, { action: 'creating credit note' }))
+      showError(apiErrorMessage(err, { action: 'creating credit note' }))
     } finally {
       setBusy(false)
     }

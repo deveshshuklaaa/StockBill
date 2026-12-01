@@ -520,7 +520,7 @@ describe('Unsaved Changes Protection - New Invoice', () => {
     const saveDraftBtn = screen.getByRole('button', { name: 'Save as Draft' })
     await user.click(saveDraftBtn)
 
-    expect(await screen.findByText('Django server could not be reached.')).toBeInTheDocument()
+    expect(await screen.findByText("Couldn't reach the server. Check your connection and try again.")).toBeInTheDocument()
     expect(screen.getByRole('heading', { name: /New invoice/i })).toBeInTheDocument()
     expect(screen.getByText("Chheda's Banana Chips")).toBeInTheDocument()
   })
@@ -935,7 +935,7 @@ describe('Unsaved Changes Protection - New Purchase', () => {
     const saveDraftBtn = screen.getByRole('button', { name: 'Save as Draft' })
     await user.click(saveDraftBtn)
 
-    expect(await screen.findByText('Django server could not be reached.')).toBeInTheDocument()
+    expect(await screen.findByText("Couldn't reach the server. Check your connection and try again.")).toBeInTheDocument()
     expect(screen.getByRole('heading', { name: /New purchase/i })).toBeInTheDocument()
     expect(screen.getByText("Chheda's Banana Chips")).toBeInTheDocument()
   })

@@ -3,7 +3,7 @@ import { apiErrorMessage } from '../../api/client'
 import { fetchCustomers } from '../../api/customers'
 import { fetchSalesReport } from '../../api/reports'
 import StatusMessage from '../../components/StatusMessage'
-import ReportsShared, { useReportRange, daysAgo, today } from '../../components/ReportsShared'
+import ReportsShared, { useReportRange, startOfMonth, today } from '../../components/ReportsShared'
 
 function money(value) { return `₹${Number(value || 0).toLocaleString('en-IN', { minimumFractionDigits: 2 })}` }
 
@@ -15,7 +15,7 @@ export default function SalesReportPage() {
   const [customers, setCustomers] = useState([])
   const [customer, setCustomer] = useState('')
   const [paymentType, setPaymentType] = useState('')
-  const { fromInput, toInput, setFromInput, setToInput, range, apply } = useReportRange({ initialFrom: daysAgo(30), initialTo: today() })
+  const { fromInput, toInput, setFromInput, setToInput, range, apply } = useReportRange({ initialFrom: startOfMonth(), initialTo: today() })
   const [filters, setFilters] = useState({ customer: '', paymentType: '' })
 
   useEffect(() => {

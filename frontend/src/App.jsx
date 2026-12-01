@@ -4,6 +4,7 @@ import AppShell from './components/AppShell'
 import EnvironmentBanner from './components/EnvironmentBanner'
 import ProtectedRoute from './components/ProtectedRoute'
 import { AuthProvider } from './context/AuthContext'
+import { ToastProvider } from './components/Toast'
 import './App.css'
 
 // Lazy loaded page components
@@ -55,66 +56,68 @@ const TopProductsReportPage = lazy(() => import('./pages/reports/TopProductsRepo
 function App() {
   return (
     <AuthProvider>
-      <EnvironmentBanner />
-      <BrowserRouter>
-        <Routes>
-          <Route
-            path="/login"
-            element={
-              <Suspense fallback={<div className="loading-screen">Loading...</div>}>
-                <LoginPage />
-              </Suspense>
-            }
-          />
-          <Route element={<ProtectedRoute />}>
-            <Route element={<AppShell />}>
-              <Route path="/" element={<Navigate to="/dashboard" replace />} />
-              <Route path="/dashboard" element={<DashboardPage />} />
-              <Route path="/reports/sales" element={<SalesReportPage />} />
-              <Route path="/reports/sales-gst" element={<SalesGstReportPage />} />
-              <Route path="/reports/purchases" element={<PurchaseReportPage />} />
-              <Route path="/reports/inventory" element={<InventoryReportPage />} />
-              <Route path="/reports/stock-movement" element={<StockMovementReportPage />} />
-              <Route path="/reports/products" element={<ProductSalesReportPage />} />
-              <Route path="/reports/customers" element={<CustomerSalesReportPage />} />
-              <Route path="/reports/tax" element={<TaxReportPage />} />
-              <Route path="/reports/profit" element={<ProfitReportPage />} />
-              <Route path="/reports/top-products" element={<TopProductsReportPage />} />
-              <Route path="/products" element={<ProductsPage />} />
-              <Route path="/products/:id/edit" element={<EditProductPage />} />
-              <Route path="/catalogue" element={<CataloguePage />} />
-              <Route path="/customers" element={<CustomersPage />} />
-              <Route path="/customers/:id" element={<CustomerDetailPage />} />
-              <Route path="/inventory" element={<InventoryPage />} />
-              <Route path="/inventory/:productId" element={<ProductStockDetailPage />} />
-              <Route path="/inventory/adjustments" element={<StockAdjustmentsPage />} />
-              <Route path="/inventory/adjustments/new" element={<NewStockAdjustmentPage />} />
-              <Route path="/inventory/adjustments/:id" element={<StockAdjustmentDetailPage />} />
-              <Route path="/inventory/opening-stock" element={<OpeningStockListPage />} />
-              <Route path="/inventory/opening-stock/new" element={<NewOpeningStockPage />} />
-              <Route path="/inventory/opening-stock/:id" element={<OpeningStockDetailPage />} />
-              <Route path="/inventory/transfers" element={<WarehouseTransfersPage />} />
-              <Route path="/inventory/transfers/new" element={<NewWarehouseTransferPage />} />
-              <Route path="/inventory/transfers/:id" element={<WarehouseTransferDetailPage />} />
-              <Route path="/stock-ledger" element={<StockLedgerPage />} />
-              <Route path="/purchases" element={<PurchasesPage />} />
-              <Route path="/purchases/new" element={<NewPurchasePage />} />
-              <Route path="/purchases/:id" element={<PurchaseDetailPage />} />
-              <Route path="/suppliers" element={<SuppliersPage />} />
-              <Route path="/suppliers/:id" element={<SupplierDetailPage />} />
-              <Route path="/suppliers/:id/ledger" element={<SupplierLedgerPage />} />
-              <Route path="/warehouses" element={<WarehousesPage />} />
-              <Route path="/settings/business" element={<BusinessProfilePage />} />
-              <Route path="/settings/taxes" element={<TaxConfigurationPage />} />
-              <Route path="/audit-logs" element={<AuditLogsPage />} />
-              <Route path="/invoices" element={<InvoicesPage />} />
-              <Route path="/invoices/new" element={<NewInvoicePage />} />
-              <Route path="/invoices/:id" element={<InvoiceDetailPage />} />
-              <Route path="*" element={<Navigate to="/dashboard" replace />} />
+      <ToastProvider>
+        <EnvironmentBanner />
+        <BrowserRouter>
+          <Routes>
+            <Route
+              path="/login"
+              element={
+                <Suspense fallback={<div className="loading-screen">Loading...</div>}>
+                  <LoginPage />
+                </Suspense>
+              }
+            />
+            <Route element={<ProtectedRoute />}>
+              <Route element={<AppShell />}>
+                <Route path="/" element={<Navigate to="/dashboard" replace />} />
+                <Route path="/dashboard" element={<DashboardPage />} />
+                <Route path="/reports/sales" element={<SalesReportPage />} />
+                <Route path="/reports/sales-gst" element={<SalesGstReportPage />} />
+                <Route path="/reports/purchases" element={<PurchaseReportPage />} />
+                <Route path="/reports/inventory" element={<InventoryReportPage />} />
+                <Route path="/reports/stock-movement" element={<StockMovementReportPage />} />
+                <Route path="/reports/products" element={<ProductSalesReportPage />} />
+                <Route path="/reports/customers" element={<CustomerSalesReportPage />} />
+                <Route path="/reports/tax" element={<TaxReportPage />} />
+                <Route path="/reports/profit" element={<ProfitReportPage />} />
+                <Route path="/reports/top-products" element={<TopProductsReportPage />} />
+                <Route path="/products" element={<ProductsPage />} />
+                <Route path="/products/:id/edit" element={<EditProductPage />} />
+                <Route path="/catalogue" element={<CataloguePage />} />
+                <Route path="/customers" element={<CustomersPage />} />
+                <Route path="/customers/:id" element={<CustomerDetailPage />} />
+                <Route path="/inventory" element={<InventoryPage />} />
+                <Route path="/inventory/:productId" element={<ProductStockDetailPage />} />
+                <Route path="/inventory/adjustments" element={<StockAdjustmentsPage />} />
+                <Route path="/inventory/adjustments/new" element={<NewStockAdjustmentPage />} />
+                <Route path="/inventory/adjustments/:id" element={<StockAdjustmentDetailPage />} />
+                <Route path="/inventory/opening-stock" element={<OpeningStockListPage />} />
+                <Route path="/inventory/opening-stock/new" element={<NewOpeningStockPage />} />
+                <Route path="/inventory/opening-stock/:id" element={<OpeningStockDetailPage />} />
+                <Route path="/inventory/transfers" element={<WarehouseTransfersPage />} />
+                <Route path="/inventory/transfers/new" element={<NewWarehouseTransferPage />} />
+                <Route path="/inventory/transfers/:id" element={<WarehouseTransferDetailPage />} />
+                <Route path="/stock-ledger" element={<StockLedgerPage />} />
+                <Route path="/purchases" element={<PurchasesPage />} />
+                <Route path="/purchases/new" element={<NewPurchasePage />} />
+                <Route path="/purchases/:id" element={<PurchaseDetailPage />} />
+                <Route path="/suppliers" element={<SuppliersPage />} />
+                <Route path="/suppliers/:id" element={<SupplierDetailPage />} />
+                <Route path="/suppliers/:id/ledger" element={<SupplierLedgerPage />} />
+                <Route path="/warehouses" element={<WarehousesPage />} />
+                <Route path="/settings/business" element={<BusinessProfilePage />} />
+                <Route path="/settings/taxes" element={<TaxConfigurationPage />} />
+                <Route path="/audit-logs" element={<AuditLogsPage />} />
+                <Route path="/invoices" element={<InvoicesPage />} />
+                <Route path="/invoices/new" element={<NewInvoicePage />} />
+                <Route path="/invoices/:id" element={<InvoiceDetailPage />} />
+                <Route path="*" element={<Navigate to="/dashboard" replace />} />
+              </Route>
             </Route>
-          </Route>
-        </Routes>
-      </BrowserRouter>
+          </Routes>
+        </BrowserRouter>
+      </ToastProvider>
     </AuthProvider>
   )
 }

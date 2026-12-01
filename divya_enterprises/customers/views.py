@@ -1,3 +1,4 @@
+from datetime import date
 from decimal import Decimal, InvalidOperation
 
 from django.db.models import Q, Sum
@@ -61,9 +62,9 @@ class CustomerListCreateView(generics.ListCreateAPIView):
     permission_classes = [permissions.IsAuthenticated, IsAdminOrReadOnly]
 
     def get_queryset(self):
-        # -id tiebreak: created_at shares a value across rows created in one
-        # transaction/transactional test setup, so ordering needs a stable key.
-        queryset = Customer.objects.all().order_by("-created_at", "-id")
+        # Alphabetical by name; id is the tiebreak so customers sharing a
+        # name still paginate in a stable order.
+        queryset = Customer.objects.all().order_by("name", "id")
         return filter_customers(queryset, self.request.query_params)
 
     def perform_create(self, serializer):
@@ -217,13 +218,39 @@ def _customer_credit_notes(customer):
     )
 
 
-def _customer_statement(customer):
+def _parse_statement_dates(params):
+    """Optional ?from= / ?to= (YYYY-MM-DD), as on the supplier ledger."""
+    parsed = {}
+    for name in ("from", "to"):
+        raw = (params.get(name) or "").strip()
+        if raw:
+            try:
+                parsed[name] = date.fromisoformat(raw)
+            except ValueError:
+                raise ValidationError({name: [f"{name} must use YYYY-MM-DD format."]})
+        else:
+            parsed[name] = None
+    return parsed["from"], parsed["to"]
+
+
+def _row_delta(row):
+    return Decimal(row["debit"] or 0) - Decimal(row["credit"] or 0)
+
+
+def _customer_statement(customer, from_date=None, to_date=None):
     """Authoritative running-balance ledger for a single customer.
 
     Debits increase what the customer owes (invoices, debit notes, payment
     reversals); credits decrease it (payments, credit notes). All rows and
     the running balance are computed here in the backend; the UI renders
     them verbatim.
+
+    Mirrors inventory.supplier_ledger.supplier_statement: rows dated before
+    ``from_date`` (and the undated customer opening balance, when a
+    ``from_date`` is given) are summed into ``opening_balance`` (brought
+    forward); rows after ``to_date`` are left out, so ``closing_balance`` is
+    the balance as of ``to_date``. ``current_balance`` is always all-time.
+    With no dates the statement is the full ledger, exactly as before.
     """
     rows = []
 
@@ -313,11 +340,30 @@ def _customer_statement(customer):
         kind_order[row["kind"]],
     ))
 
-    balance = Decimal("0.00")
+    current = sum((_row_delta(row) for row in rows), Decimal("0.00"))
+
+    opening = Decimal("0.00")
+    in_range = []
     for row in rows:
-        balance += Decimal(row["debit"] or 0) - Decimal(row["credit"] or 0)
+        if from_date and (row["date"] is None or row["date"] < from_date):
+            opening += _row_delta(row)
+            continue
+        if to_date and row["date"] is not None and row["date"] > to_date:
+            continue
+        in_range.append(row)
+
+    balance = opening
+    for row in in_range:
+        balance += _row_delta(row)
         row["balance"] = balance
-    return rows
+    return {
+        "from": from_date,
+        "to": to_date,
+        "opening_balance": opening,
+        "entries": in_range,
+        "closing_balance": balance,
+        "current_balance": current,
+    }
 
 
 class CustomerReportView(APIView):
@@ -348,7 +394,8 @@ class CustomerReportView(APIView):
                     "notes": payment.notes,
                 }
             )
-        statement = _customer_statement(customer)
+        from_date, to_date = _parse_statement_dates(request.query_params)
+        statement = _customer_statement(customer, from_date, to_date)
         return Response(
             {
                 "customer_id": customer.id,
@@ -359,8 +406,12 @@ class CustomerReportView(APIView):
                 "available_credit": customer.available_credit,
                 "invoices": list(invoices),
                 "payments": payment_rows,
-                "statement": statement,
-                "statement_closing_balance": statement[-1]["balance"] if statement else Decimal("0.00"),
+                "statement": statement["entries"],
+                "statement_from": statement["from"],
+                "statement_to": statement["to"],
+                "statement_opening_balance": statement["opening_balance"],
+                "statement_closing_balance": statement["closing_balance"],
+                "statement_current_balance": statement["current_balance"],
             }
         )
 

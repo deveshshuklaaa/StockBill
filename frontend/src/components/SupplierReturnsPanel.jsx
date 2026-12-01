@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react'
 import { apiErrorMessage } from '../api/client'
+import { useToast } from './Toast'
 import { searchPurchaseProducts } from '../api/purchases'
 import { createSupplierReturn, fetchSupplierReturns, receiveReplacement } from '../api/supplierReturns'
 
@@ -16,6 +17,9 @@ function rows(data) { return Array.isArray(data) ? data : data?.results || [] }
 export default function SupplierReturnsPanel({ supplierId, canEdit }) {
   const [returns, setReturns] = useState([])
   const [error, setError] = useState('')
+  const toast = useToast()
+  // Blocking errors: prominent toast first, inline message kept as a fallback.
+  function showError(message) { setError(message); toast.error(message) }
   const [busy, setBusy] = useState(false)
   const [search, setSearch] = useState('')
   const [results, setResults] = useState([])
@@ -53,7 +57,7 @@ export default function SupplierReturnsPanel({ supplierId, canEdit }) {
 
   async function submitReturn(event) {
     event.preventDefault()
-    if (!product) { setError('Choose the product being returned.'); return }
+    if (!product) { showError('Choose the product being returned.'); return }
     setBusy(true)
     setError('')
     try {
@@ -65,7 +69,7 @@ export default function SupplierReturnsPanel({ supplierId, canEdit }) {
       setForm({ quantity: '', unit_cost: '', reference: '' })
       await load()
     } catch (err) {
-      setError(apiErrorMessage(err, { action: 'recording supplier return' }))
+      showError(apiErrorMessage(err, { action: 'recording supplier return' }))
     } finally {
       setBusy(false)
     }
@@ -79,7 +83,7 @@ export default function SupplierReturnsPanel({ supplierId, canEdit }) {
       setReplacing(null)
       await load()
     } catch (err) {
-      setError(apiErrorMessage(err, { action: 'recording replacement' }))
+      showError(apiErrorMessage(err, { action: 'recording replacement' }))
     } finally {
       setBusy(false)
     }

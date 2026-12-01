@@ -94,7 +94,8 @@ class SourceWarehouseInvoiceTests(APITestCase):
     def test_stock_is_checked_in_the_source_warehouse(self):
         response = self.client.post("/api/invoices/", self.payload(31, source_warehouse=self.van.pk), format="json")
         self.assertEqual(response.status_code, 400)
-        self.assertIn("Insufficient stock", str(response.data))
+        self.assertIn("Not enough stock for", str(response.data))
+        self.assertIn("only 30 pieces available", str(response.data))
         self.assertEqual(self.qty(self.van), Decimal("30.000"))
         self.assertEqual(self.qty(self.main), Decimal("70.000"))
         self.assertFalse(Invoice.objects.exists())

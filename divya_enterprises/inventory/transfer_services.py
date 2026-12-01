@@ -31,7 +31,7 @@ from .models import (
     WarehouseTransferIdempotencyKey,
 )
 from .purchase_services import _master_box_size
-from .services import ensure_inventory_balance, sellable_stock_total
+from .services import ensure_inventory_balance, sellable_stock_total, stock_quantity_text
 from .transfer_numbering import next_transfer_number
 
 
@@ -221,7 +221,8 @@ def post_warehouse_transfer(
             {
                 "quantity": (
                     f"Insufficient stock in source warehouse '{src_wh.name}'. "
-                    f"Available: {src_qty}, Requested: {base_qty}."
+                    f"Available: {stock_quantity_text(src_qty, p_obj.base_unit)}, "
+                    f"Requested: {stock_quantity_text(base_qty, p_obj.base_unit)}."
                 )
             }
         )

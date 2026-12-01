@@ -3,7 +3,7 @@ import { apiErrorMessage, apiForbiddenMessage } from '../../api/client'
 import { fetchProfitReport } from '../../api/reports'
 import StatusMessage from '../../components/StatusMessage'
 import ReportsShared from '../../components/ReportsShared'
-import { useReportRange, daysAgo, today } from '../../components/ReportsShared'
+import { useReportRange, startOfMonth, today } from '../../components/ReportsShared'
 
 function money(value) { return `₹${Number(value || 0).toLocaleString('en-IN', { minimumFractionDigits: 2 })}` }
 
@@ -12,7 +12,7 @@ export default function ProfitReportPage() {
   const [report, setReport] = useState(null)
   const [error, setError] = useState('')
   const [busy, setBusy] = useState(false)
-  const { fromInput, toInput, setFromInput, setToInput, range, apply } = useReportRange({ initialFrom: daysAgo(30), initialTo: today() })
+  const { fromInput, toInput, setFromInput, setToInput, range, apply } = useReportRange({ initialFrom: startOfMonth(), initialTo: today() })
 
   useEffect(() => {
     let cancelled = false

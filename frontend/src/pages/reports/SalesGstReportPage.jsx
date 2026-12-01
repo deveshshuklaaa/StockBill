@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react'
 import { apiErrorMessage } from '../../api/client'
 import { exportSalesGstReportXlsx, fetchSalesGstReport } from '../../api/reports'
 import StatusMessage from '../../components/StatusMessage'
-import { daysAgo, today } from '../../components/ReportsShared'
+import { startOfMonth, today } from '../../components/ReportsShared'
 
 function formatCurrency(val) {
   return Number(val || 0).toLocaleString('en-IN', {
@@ -21,9 +21,9 @@ function formatDateDisplay(isoStr) {
 }
 
 export default function SalesGstReportPage() {
-  const [fromInput, setFromInput] = useState(daysAgo(30))
+  const [fromInput, setFromInput] = useState(startOfMonth())
   const [toInput, setToInput] = useState(today())
-  const [range, setRange] = useState({ from: daysAgo(30), to: today() })
+  const [range, setRange] = useState({ from: startOfMonth(), to: today() })
   const [report, setReport] = useState(null)
   const [busy, setBusy] = useState(false)
   const [exporting, setExporting] = useState(false)

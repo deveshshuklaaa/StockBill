@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { Link, useNavigate, useSearchParams } from 'react-router-dom'
 import api, { apiErrorMessage } from '../api/client'
+import { useToast } from '../components/Toast'
 import { fetchCustomerMRPPricing } from '../api/customers'
 import { amendInvoice, fetchBillingSettings, fetchInvoice, postInvoice, updateDraftInvoice } from '../api/invoices'
 import { fetchProductInventory } from '../api/inventory'
@@ -112,6 +113,9 @@ export default function NewInvoicePage() {
   const [customerPricingMap, setCustomerPricingMap] = useState({})
   const [lines, setLines] = useState([])
   const [error, setError] = useState('')
+  const toast = useToast()
+  // Blocking errors: prominent toast first, inline message kept as a fallback.
+  function showError(message) { setError(message); toast.error(message) }
   const [loading, setLoading] = useState(true)
   const [submitting, setSubmitting] = useState(false)
   const [posting, setPosting] = useState(false)
@@ -630,11 +634,11 @@ export default function NewInvoicePage() {
     if (submitting || posting) return
     setError('')
     if (!lines.length) {
-      setError('Add at least one product before creating the invoice.')
+      showError('Add at least one product before creating the invoice.')
       return
     }
     if (isAmendMode && !amendReason.trim()) {
-      setError('A correction reason is required before submitting.')
+      showError('A correction reason is required before submitting.')
       return
     }
     if (postDirectly) {
@@ -715,7 +719,7 @@ export default function NewInvoicePage() {
       setIsSubmitted(true)
       navigate(`/invoices/${data.id}`)
     } catch (err) {
-      setError(
+      showError(
         apiErrorMessage(err, {
           action: isEditMode
             ? postDirectly
