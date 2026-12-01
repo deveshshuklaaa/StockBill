@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import { Link, useNavigate } from 'react-router-dom'
 import { apiErrorMessage } from '../api/client'
 import { useToast } from '../components/Toast'
@@ -25,6 +25,12 @@ const REASONS = [
   'Other',
 ]
 
+// One balance row per warehouse for a product, as returned by /inventory-balances/.
+function balanceIn(balances, warehouseId) {
+  if (!balances || !warehouseId) return null
+  return balances.find((b) => String(b.warehouse) === String(warehouseId)) || null
+}
+
 export default function NewWarehouseTransferPage() {
   const { user } = useAuth()
   const navigate = useNavigate()
@@ -37,13 +43,16 @@ export default function NewWarehouseTransferPage() {
   const [productSearch, setProductSearch] = useState('')
   const [productResults, setProductResults] = useState([])
   const [productBusy, setProductBusy] = useState(false)
-  const [selectedProduct, setSelectedProduct] = useState(null)
+  const [activeSuggestion, setActiveSuggestion] = useState(0)
 
-  const [inventoryBalances, setInventoryBalances] = useState([])
-  const [balanceBusy, setBalanceBusy] = useState(false)
+  // Product rows: { key, product, quantity, unit }
+  const [lines, setLines] = useState([])
+  // productId -> balances[] (undefined while loading)
+  const [balancesByProduct, setBalancesByProduct] = useState({})
+  const qtyRefs = useRef({})
+  const searchRef = useRef(null)
+  const pendingFocus = useRef(null)
 
-  const [unit, setUnit] = useState('piece')
-  const [quantity, setQuantity] = useState('')
   const [reason, setReason] = useState('Stock Replenishment')
   const [note, setNote] = useState('')
   const [effectiveDate, setEffectiveDate] = useState(today())
@@ -86,101 +95,144 @@ export default function NewWarehouseTransferPage() {
 
   // Debounced product search
   useEffect(() => {
-    if (!productSearch.trim() || selectedProduct) {
+    if (!productSearch.trim()) {
       setProductResults([])
       return
     }
     const timer = setTimeout(() => {
       setProductBusy(true)
       searchPurchaseProducts(productSearch.trim())
-        .then((res) => setProductResults(res.data?.results || res.data || []))
+        .then((res) => {
+          setProductResults(res.data?.results || res.data || [])
+          setActiveSuggestion(0)
+        })
         .catch(() => setProductResults([]))
         .finally(() => setProductBusy(false))
     }, 250)
     return () => clearTimeout(timer)
-  }, [productSearch, selectedProduct])
+  }, [productSearch])
 
-  // Load inventory balances across warehouses for selected product
+  // Focus the quantity of a row that was just added (or bumped).
   useEffect(() => {
-    if (!selectedProduct?.id) {
-      setInventoryBalances([])
-      return
+    const key = pendingFocus.current
+    if (key == null) return
+    pendingFocus.current = null
+    const el = qtyRefs.current[key]
+    if (el) {
+      el.focus()
+      el.select?.()
     }
-    setBalanceBusy(true)
-    fetchProductInventory(selectedProduct.id)
-      .then((balances) => {
-        setInventoryBalances(balances || [])
-      })
-      .catch(() => setInventoryBalances([]) )
-      .finally(() => setBalanceBusy(false))
-  }, [selectedProduct])
+  }, [lines])
 
-  const packSize = useMemo(() => {
-    return selectedProduct ? masterBoxSize(selectedProduct) : null
-  }, [selectedProduct])
+  function loadBalances(productId) {
+    fetchProductInventory(productId)
+      .then((balances) => setBalancesByProduct((prev) => ({ ...prev, [productId]: balances || [] })))
+      .catch(() => setBalancesByProduct((prev) => ({ ...prev, [productId]: [] })))
+  }
 
-  useEffect(() => {
-    if (!packSize && unit === 'master box') {
-      setUnit('piece')
-    }
-  }, [packSize, unit])
-
-  // Source balance & Destination balance
-  const sourceBalance = useMemo(() => {
-    return inventoryBalances.find((b) => String(b.warehouse) === String(sourceWarehouseId)) || null
-  }, [inventoryBalances, sourceWarehouseId])
-
-  const destBalance = useMemo(() => {
-    return inventoryBalances.find((b) => String(b.warehouse) === String(destinationWarehouseId)) || null
-  }, [inventoryBalances, destinationWarehouseId])
-
-  const sourceStock = Number(sourceBalance?.quantity_on_hand ?? 0)
-  const sourceWac = Number(sourceBalance?.average_cost ?? 0)
-  const destStock = Number(destBalance?.quantity_on_hand ?? 0)
-  const destWac = Number(destBalance?.average_cost ?? 0)
-
-  const conversionFactor = unit === 'master box' && packSize ? packSize : 1
-  const enteredQty = Number(quantity) || 0
-  const baseQuantity = enteredQty > 0 ? enteredQty * conversionFactor : 0
-  const transferValue = baseQuantity * sourceWac
-
-  // Destination WAC calculation preview
-  const newDestStock = destStock + baseQuantity
-  let projectedDestWac = destWac
-  if (baseQuantity > 0) {
-    if (destStock <= 0) {
-      projectedDestWac = sourceWac
+  function addProduct(product) {
+    const existing = lines.find((l) => l.product.id === product.id)
+    if (existing) {
+      // Same product again: one row per product, so bump its quantity.
+      setLines(lines.map((l) => (l.key === existing.key ? { ...l, quantity: String((Number(l.quantity) || 0) + 1) } : l)))
+      pendingFocus.current = existing.key
     } else {
-      projectedDestWac = ((destStock * destWac) + (baseQuantity * sourceWac)) / newDestStock
+      setLines([...lines, { key: product.id, product, quantity: '', unit: 'piece' }])
+      pendingFocus.current = product.id
+      if (!(product.id in balancesByProduct)) loadBalances(product.id)
+    }
+    setProductSearch('')
+    setProductResults([])
+    setActiveSuggestion(0)
+  }
+
+  function updateLine(key, field, value) {
+    setLines(lines.map((l) => (l.key === key ? { ...l, [field]: value } : l)))
+  }
+
+  function removeLine(key) {
+    delete qtyRefs.current[key]
+    setLines(lines.filter((l) => l.key !== key))
+  }
+
+  function handleSearchKeyDown(e) {
+    if (e.key === 'ArrowDown') {
+      e.preventDefault()
+      if (productResults.length) setActiveSuggestion((i) => (i + 1) % productResults.length)
+    } else if (e.key === 'ArrowUp') {
+      e.preventDefault()
+      if (productResults.length) setActiveSuggestion((i) => (i - 1 + productResults.length) % productResults.length)
+    } else if (e.key === 'Enter') {
+      e.preventDefault()
+      if (productResults[activeSuggestion]) addProduct(productResults[activeSuggestion])
+    } else if (e.key === 'Escape') {
+      setProductSearch('')
+      setProductResults([])
     }
   }
+
+  // Per-row figures: pack size, base pieces, source stock/WAC, value, shortfall.
+  const rows = useMemo(
+    () =>
+      lines.map((l) => {
+        const packSize = masterBoxSize(l.product)
+        const unit = l.unit === 'master box' && packSize ? 'master box' : 'piece'
+        const conversionFactor = unit === 'master box' ? packSize : 1
+        const enteredQty = Number(l.quantity) || 0
+        const baseQuantity = enteredQty > 0 ? enteredQty * conversionFactor : 0
+        const balances = balancesByProduct[l.product.id]
+        const loading = balances === undefined
+        const source = balanceIn(balances, sourceWarehouseId)
+        const dest = balanceIn(balances, destinationWarehouseId)
+        const sourceStock = Number(source?.quantity_on_hand ?? 0)
+        const sourceWac = Number(source?.average_cost ?? 0)
+        return {
+          ...l,
+          packSize,
+          unit,
+          conversionFactor,
+          enteredQty,
+          baseQuantity,
+          loading,
+          hasSourceRecord: Boolean(source),
+          sourceStock,
+          sourceWac,
+          destStock: Number(dest?.quantity_on_hand ?? 0),
+          value: baseQuantity * sourceWac,
+          // Only flag a shortfall against a known balance; the server checks again under lock.
+          short: Boolean(source) && baseQuantity > sourceStock,
+          missingQty: enteredQty <= 0,
+        }
+      }),
+    [lines, balancesByProduct, sourceWarehouseId, destinationWarehouseId]
+  )
+
+  const totalPieces = rows.reduce((sum, r) => sum + r.baseQuantity, 0)
+  const totalValue = rows.reduce((sum, r) => sum + r.value, 0)
+  const shortRows = rows.filter((r) => r.short)
 
   // Validations
   const sameWarehouse = Boolean(
     sourceWarehouseId && destinationWarehouseId && sourceWarehouseId === destinationWarehouseId
-  )
-  const insufficientStock = Boolean(
-    selectedProduct && sourceBalance && baseQuantity > sourceStock
   )
   const futureDate = effectiveDate > today()
   const otherNeedsNote = reason === 'Other' && !note.trim()
 
   const canSubmit = Boolean(
     isAdmin &&
-      selectedProduct &&
+      rows.length > 0 &&
+      rows.every((r) => !r.missingQty) &&
+      shortRows.length === 0 &&
       sourceWarehouseId &&
       destinationWarehouseId &&
       !sameWarehouse &&
-      enteredQty > 0 &&
-      !insufficientStock &&
       !futureDate &&
       reason &&
       !otherNeedsNote &&
       !submitting
   )
 
-  const handleSubmit = async (e) => {
-    e.preventDefault()
+  const handleSubmit = async () => {
     if (!canSubmit) return
 
     setSubmitting(true)
@@ -188,12 +240,14 @@ export default function NewWarehouseTransferPage() {
 
     const idempotencyKey = `trf-${Date.now()}-${Math.random().toString(36).substring(2, 9)}`
     const payload = {
-      product: selectedProduct.id,
       source_warehouse: Number(sourceWarehouseId),
       destination_warehouse: Number(destinationWarehouseId),
-      quantity: String(enteredQty),
-      unit,
-      conversion_factor: String(conversionFactor),
+      line_items: rows.map((r) => ({
+        product: r.product.id,
+        quantity: String(r.enteredQty),
+        unit: r.unit,
+        conversion_factor: String(r.conversionFactor),
+      })),
       reason,
       note: note.trim(),
       effective_date: effectiveDate,
@@ -209,409 +263,309 @@ export default function NewWarehouseTransferPage() {
     }
   }
 
-  const handleSelectProduct = (prod) => {
-    setSelectedProduct(prod)
-    setProductSearch(prod.name)
-    setProductResults([])
-  }
-
-  const handleClearProduct = () => {
-    setSelectedProduct(null)
-    setProductSearch('')
-    setProductResults([])
-    setQuantity('')
-  }
+  const sourceName = warehouses.find((w) => String(w.id) === String(sourceWarehouseId))?.name || 'source'
+  const destinationName = warehouses.find((w) => String(w.id) === String(destinationWarehouseId))?.name || 'destination'
 
   return (
-    <section className="page-section">
-      <header className="page-header">
+    <section className="page-section invoice-page">
+      <header className="page-header invoice-header">
         <div>
-          <p className="eyebrow">
-            <Link to="/inventory/transfers" style={{ color: '#4a6b57', textDecoration: 'none' }}>
-              ← Warehouse Transfers
-            </Link>
-          </p>
-          <h1>New Warehouse Transfer</h1>
+          <p className="eyebrow">Inventory / warehouse transfer</p>
+          <h1>New warehouse transfer</h1>
           <p className="page-subtitle">
-            Transfer stock between warehouses without altering total company inventory valuation.
+            Next number: <strong>{nextNumber || '—'}</strong>
           </p>
         </div>
+        <Link className="quiet-button" to="/inventory/transfers">Back to transfers</Link>
       </header>
 
       <StatusMessage>{error}</StatusMessage>
+      {!isAdmin && <StatusMessage>Only administrator accounts can create warehouse transfers.</StatusMessage>}
 
-      {!isAdmin && (
-        <div className="status-message error" style={{ marginBottom: '16px' }}>
-          Only administrator accounts are authorized to initiate warehouse transfers.
-        </div>
-      )}
-
-      {/* Concept clarity callout banner */}
-      <div
-        style={{
-          background: '#f2f6f3',
-          border: '1px solid #cad8cf',
-          borderRadius: '8px',
-          padding: '14px 18px',
-          marginBottom: '20px',
-          display: 'flex',
-          gap: '14px',
-          alignItems: 'center',
-        }}
-      >
-        <div style={{ fontSize: '24px' }}>🔄</div>
-        <div style={{ fontSize: '13px', color: '#274b38', lineHeight: 1.5 }}>
-          <strong>Zero Net Valuation Change:</strong> Transferred items leave the source warehouse at its current
-          weighted average cost (WAC) and enter the destination warehouse at the exact same cost basis. Company-wide
-          total stock and valuation remain invariant.
-        </div>
-      </div>
-
-      <form onSubmit={handleSubmit} className="form-card" style={{ maxWidth: '820px' }}>
-        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(240px, 1fr))', gap: '16px' }}>
-          {/* Transfer Reference & Date */}
-          <div>
-            <label htmlFor="preview-trf-number">Transfer # (Auto-assigned)</label>
-            <input
-              id="preview-trf-number"
-              type="text"
-              readOnly
-              value={nextNumber || 'TRF/YY-YY/XXXXXX'}
-              style={{ backgroundColor: '#f5f5f5', color: '#555', cursor: 'not-allowed' }}
-            />
-          </div>
-          <div>
-            <label htmlFor="trf-effective-date">Effective Date *</label>
-            <input
-              id="trf-effective-date"
-              type="date"
-              max={today()}
-              value={effectiveDate}
-              onChange={(e) => setEffectiveDate(e.target.value)}
-              required
-            />
-            {futureDate && (
-              <p style={{ color: '#c53030', fontSize: '11px', margin: '4px 0 0' }}>
-                Effective date cannot be in the future.
-              </p>
-            )}
-          </div>
-        </div>
-
-        {/* Warehouses Selection */}
-        <div
-          style={{
-            display: 'grid',
-            gridTemplateColumns: '1fr auto 1fr',
-            gap: '12px',
-            alignItems: 'center',
-            marginTop: '16px',
-            padding: '16px',
-            backgroundColor: '#fafcfa',
-            borderRadius: '8px',
-            border: '1px solid #e1e8e3',
-          }}
-        >
-          <div>
-            <label htmlFor="trf-source-warehouse" style={{ fontWeight: 600, color: '#912018' }}>
-              Source Warehouse (Stock Out) *
-            </label>
-            <select
-              id="trf-source-warehouse"
-              value={sourceWarehouseId}
-              onChange={(e) => setSourceWarehouseId(e.target.value)}
-              required
-            >
-              {warehouses.map((wh) => (
-                <option key={wh.id} value={wh.id}>
-                  {wh.name} ({wh.code})
-                </option>
-              ))}
-            </select>
-            {sourceWarehouseId && (
-              <span style={{ display: 'block', fontSize: '11px', color: '#687e71', marginTop: '4px' }}>
-                {balanceBusy
-                  ? 'Checking stock...'
-                  : selectedProduct
-                  ? `Available stock: ${formatQuantityWithUnit(sourceStock, 'piece')} @ ${money(sourceWac)}`
-                  : 'Select a product to view stock'}
-              </span>
-            )}
-          </div>
-
-          <div style={{ textAlign: 'center', fontSize: '20px', color: '#274b38', paddingTop: '16px' }}>
-            ➔
-          </div>
-
-          <div>
-            <label htmlFor="trf-dest-warehouse" style={{ fontWeight: 600, color: '#027a48' }}>
-              Destination Warehouse (Stock In) *
-            </label>
-            <select
-              id="trf-dest-warehouse"
-              value={destinationWarehouseId}
-              onChange={(e) => setDestinationWarehouseId(e.target.value)}
-              required
-            >
-              {warehouses.map((wh) => (
-                <option key={wh.id} value={wh.id}>
-                  {wh.name} ({wh.code})
-                </option>
-              ))}
-            </select>
-            {destinationWarehouseId && (
-              <span style={{ display: 'block', fontSize: '11px', color: '#687e71', marginTop: '4px' }}>
-                {balanceBusy
-                  ? 'Checking stock...'
-                  : selectedProduct
-                  ? `Current stock: ${formatQuantityWithUnit(destStock, 'piece')} @ ${money(destWac)}`
-                  : 'Select a product to view stock'}
-              </span>
-            )}
-          </div>
-        </div>
-
-        {sameWarehouse && (
-          <div style={{ color: '#c53030', fontSize: '12px', marginTop: '6px', fontWeight: 600 }}>
-            Source and destination warehouses must be different.
-          </div>
-        )}
-
-        {/* Product Search & Selection */}
-        <div style={{ marginTop: '16px', position: 'relative' }}>
-          <label htmlFor="trf-product-search">Product to Transfer *</label>
-          <div style={{ display: 'flex', gap: '8px' }}>
-            <input
-              id="trf-product-search"
-              type="text"
-              placeholder="Type to search product catalogue..."
-              value={productSearch}
-              onChange={(e) => {
-                setProductSearch(e.target.value)
-                if (selectedProduct) setSelectedProduct(null)
-              }}
-              readOnly={Boolean(selectedProduct)}
-              style={selectedProduct ? { backgroundColor: '#f8faf8', fontWeight: 600 } : {}}
-              required
-            />
-            {selectedProduct && (
-              <button
-                type="button"
-                className="quiet-button"
-                style={{ border: '1px solid #cbd5cd' }}
-                onClick={handleClearProduct}
-              >
-                Change
-              </button>
-            )}
-          </div>
-
-          {/* Autocomplete dropdown */}
-          {productResults.length > 0 && !selectedProduct && (
-            <div
-              style={{
-                position: 'absolute',
-                top: '100%',
-                left: 0,
-                right: 0,
-                backgroundColor: '#fff',
-                border: '1px solid #cbd5cd',
-                borderRadius: '6px',
-                zIndex: 50,
-                maxHeight: '220px',
-                overflowY: 'auto',
-                boxShadow: '0 4px 6px -1px rgba(0, 0, 0, 0.1)',
-              }}
-            >
-              {productResults.map((p) => (
-                <div
-                  key={p.id}
-                  onClick={() => handleSelectProduct(p)}
-                  style={{
-                    padding: '8px 12px',
-                    cursor: 'pointer',
-                    borderBottom: '1px solid #f0f0f0',
-                  }}
-                  onMouseEnter={(e) => (e.currentTarget.style.backgroundColor = '#f4f7f4')}
-                  onMouseLeave={(e) => (e.currentTarget.style.backgroundColor = 'transparent')}
+      <div className="invoice-layout">
+        <div className="invoice-workspace">
+          <section className="invoice-card">
+            <div className="section-heading">
+              <div>
+                <div className="section-kicker">01 / Route</div>
+                <h2>Where is the stock going?</h2>
+              </div>
+            </div>
+            <div className="form-grid" style={{ gridTemplateColumns: 'repeat(3, minmax(0, 1fr))' }}>
+              <label>
+                From warehouse
+                <select
+                  id="trf-source-warehouse"
+                  value={sourceWarehouseId}
+                  onChange={(e) => setSourceWarehouseId(e.target.value)}
+                  aria-label="Source warehouse"
                 >
-                  <div style={{ fontWeight: 600, color: '#1e382b' }}>{p.name}</div>
-                  <div style={{ fontSize: '11px', color: '#667d70' }}>
-                    SKU: {p.sku || '—'} · MRP: {money(p.mrp)}
-                    {masterBoxSize(p) ? ` · Master Box: ${masterBoxSize(p)} pcs` : ''}
+                  {warehouses.map((wh) => (
+                    <option key={wh.id} value={wh.id}>
+                      {wh.name} ({wh.code})
+                    </option>
+                  ))}
+                </select>
+              </label>
+              <label>
+                To warehouse
+                <select
+                  id="trf-dest-warehouse"
+                  value={destinationWarehouseId}
+                  onChange={(e) => setDestinationWarehouseId(e.target.value)}
+                  aria-label="Destination warehouse"
+                >
+                  {warehouses.map((wh) => (
+                    <option key={wh.id} value={wh.id}>
+                      {wh.name} ({wh.code})
+                    </option>
+                  ))}
+                </select>
+              </label>
+              <label className={futureDate ? 'input-warning' : ''}>
+                Transfer date
+                <input
+                  id="trf-effective-date"
+                  type="date"
+                  max={today()}
+                  value={effectiveDate}
+                  onChange={(e) => setEffectiveDate(e.target.value)}
+                  aria-label="Transfer date"
+                />
+                {futureDate && <span className="field-help">The transfer date cannot be in the future.</span>}
+              </label>
+            </div>
+            {sameWarehouse && (
+              <div className="stock-warning" style={{ marginTop: 12 }}>
+                Source and destination warehouses must be different.
+              </div>
+            )}
+          </section>
+
+          <section className="invoice-card lines-card">
+            <div className="section-heading">
+              <div>
+                <div className="section-kicker">02 / Items</div>
+                <h2>What is moving?</h2>
+              </div>
+              <span className="line-count">
+                {rows.length} product{rows.length === 1 ? '' : 's'}
+              </span>
+            </div>
+
+            {rows.length > 0 && (
+              <div className="invoice-lines">
+                {rows.map((r, index) => (
+                  <div className="invoice-line new-transfer-line" key={r.key}>
+                    <div className="line-number">
+                      <span className="line-field-title">#</span>
+                      <span className="line-number-val">{String(index + 1).padStart(2, '0')}</span>
+                    </div>
+                    <div className="line-product">
+                      <span className="line-field-title">Product</span>
+                      <strong className="line-product-name">{r.product.name}</strong>
+                      <span
+                        className={`line-product-stock${r.short ? ' is-short' : ''}`}
+                        data-testid={`source-stock-${r.product.id}`}
+                      >
+                        {r.loading
+                          ? 'Checking stock...'
+                          : r.hasSourceRecord
+                          ? `${formatQuantityWithUnit(r.sourceStock, 'piece')} available in ${sourceName}`
+                          : `No stock record in ${sourceName}`}
+                      </span>
+                    </div>
+                    <label className="line-field">
+                      <span className="line-field-title">Unit</span>
+                      <select
+                        value={r.unit}
+                        onChange={(e) => updateLine(r.key, 'unit', e.target.value)}
+                        aria-label={`Unit for ${r.product.name}`}
+                      >
+                        <option value="piece">Pieces</option>
+                        {r.packSize ? <option value="master box">Master Box ({r.packSize} pcs)</option> : null}
+                      </select>
+                    </label>
+                    <label className="line-field">
+                      <span className="line-field-title">Qty</span>
+                      <input
+                        ref={(el) => {
+                          qtyRefs.current[r.key] = el
+                        }}
+                        type="number"
+                        step="0.001"
+                        min="0.001"
+                        placeholder={r.unit === 'master box' ? 'Boxes' : 'Pieces'}
+                        value={r.quantity}
+                        onChange={(e) => updateLine(r.key, 'quantity', e.target.value)}
+                        onFocus={(e) => e.target.select?.()}
+                        onKeyDown={(e) => {
+                          // Enter jumps back to search for the next product instead of submitting.
+                          if (e.key === 'ArrowUp' || e.key === 'ArrowDown') {
+                            e.preventDefault()
+                          } else if (e.key === 'Enter') {
+                            e.preventDefault()
+                            searchRef.current?.focus()
+                          }
+                        }}
+                        aria-label={`Quantity for ${r.product.name}`}
+                        className={`no-spinner${r.short ? ' input-warning' : ''}`}
+                      />
+                    </label>
+                    <div className="line-field">
+                      <span className="line-field-title">Pieces</span>
+                      <div className="line-val-display">{formatQuantityWithUnit(r.baseQuantity, 'piece')}</div>
+                    </div>
+                    <div className="line-field">
+                      <span className="line-field-title">Cost / pc</span>
+                      <div className="line-val-display">{money(r.sourceWac)}</div>
+                    </div>
+                    <div className="line-field line-field-total">
+                      <span className="line-field-title">Value</span>
+                      <div className="line-val-display">
+                        <strong>{money(r.value)}</strong>
+                      </div>
+                    </div>
+                    <div className="line-field line-field-remove">
+                      <span className="line-field-title">&nbsp;</span>
+                      <button
+                        type="button"
+                        className="remove-line"
+                        onClick={() => removeLine(r.key)}
+                        aria-label={`Remove ${r.product.name}`}
+                        title="Remove product"
+                      >
+                        ×
+                      </button>
+                    </div>
+                    {r.short && (
+                      <div className="stock-warning">
+                        Not enough stock: {r.baseQuantity} pcs requested, only {r.sourceStock} pcs available in{' '}
+                        {sourceName}.
+                      </div>
+                    )}
                   </div>
+                ))}
+              </div>
+            )}
+
+            <div className="product-search" style={{ marginTop: rows.length ? 12 : 0 }}>
+              <input
+                id="trf-product-search"
+                ref={searchRef}
+                value={productSearch}
+                onChange={(e) => setProductSearch(e.target.value)}
+                onKeyDown={handleSearchKeyDown}
+                placeholder={rows.length ? 'Search to add another product...' : 'Search products by name to add...'}
+                aria-label="Add product"
+                autoComplete="off"
+              />
+              {productSearch && (
+                <div className="suggestion-list product-suggestions" role="listbox">
+                  {productBusy && !productResults.length && <div className="suggestion-empty">Searching...</div>}
+                  {productResults.map((p, i) => {
+                    const box = masterBoxSize(p)
+                    const added = lines.some((l) => l.product.id === p.id)
+                    return (
+                      <button
+                        type="button"
+                        key={p.id}
+                        role="option"
+                        aria-selected={i === activeSuggestion}
+                        className={i === activeSuggestion ? 'active-suggestion' : ''}
+                        onClick={() => addProduct(p)}
+                        onMouseEnter={() => setActiveSuggestion(i)}
+                      >
+                        <strong>{p.name}</strong>
+                        <span>
+                          {p.sku ? `${p.sku} · ` : ''}MRP {money(p.mrp)}
+                          {box ? ` · M.Box ${box}` : ''}
+                          {added ? ' · already added' : ''}
+                        </span>
+                      </button>
+                    )
+                  })}
+                  {!productBusy && !productResults.length && <div className="suggestion-empty">No matching product</div>}
                 </div>
-              ))}
+              )}
             </div>
+          </section>
+
+          <section className="invoice-card">
+            <div className="section-heading">
+              <div>
+                <div className="section-kicker">03 / Reason</div>
+                <h2>Why is it moving?</h2>
+              </div>
+            </div>
+            <div className="form-grid" style={{ gridTemplateColumns: 'repeat(2, minmax(0, 1fr))' }}>
+              <label>
+                Reason
+                <select id="trf-reason" value={reason} onChange={(e) => setReason(e.target.value)} aria-label="Reason">
+                  {REASONS.map((r) => (
+                    <option key={r} value={r}>
+                      {r}
+                    </option>
+                  ))}
+                </select>
+              </label>
+              <label className={otherNeedsNote ? 'input-warning' : ''}>
+                Note {reason === 'Other' ? '(required)' : '(optional)'}
+                <input
+                  id="trf-note"
+                  type="text"
+                  placeholder={reason === 'Other' ? 'Explain the reason' : 'Optional reference notes'}
+                  value={note}
+                  onChange={(e) => setNote(e.target.value)}
+                  aria-label="Note"
+                />
+                {otherNeedsNote && <span className="field-help">A note is required when the reason is Other.</span>}
+              </label>
+            </div>
+          </section>
+        </div>
+
+        <aside className="invoice-summary">
+          <div className="summary-label">Transfer summary</div>
+          <div className="summary-customer">
+            {sourceName} → {destinationName}
+            <span>{reason}</span>
+          </div>
+          <div className="summary-rows">
+            <div>
+              <span>Products</span>
+              <strong>{rows.length}</strong>
+            </div>
+            <div>
+              <span>Total pieces</span>
+              <strong data-testid="trf-total-pieces">{formatQuantityWithUnit(totalPieces, 'piece')}</strong>
+            </div>
+          </div>
+          <div className="grand-total">
+            <span>Transfer value</span>
+            <strong data-testid="trf-total-value">{money(totalValue)}</strong>
+          </div>
+          {shortRows.length > 0 && (
+            <p className="summary-note" style={{ color: '#f3c98b' }}>
+              Not enough stock in {sourceName} for {shortRows.map((r) => r.product.name).join(', ')}.
+            </p>
           )}
-          {productBusy && (
-            <span style={{ fontSize: '11px', color: '#687e71', marginTop: '4px', display: 'block' }}>
-              Searching catalogue...
-            </span>
-          )}
-        </div>
-
-        {/* Quantity, Unit & Conversion */}
-        <div
-          style={{
-            display: 'grid',
-            gridTemplateColumns: 'repeat(auto-fit, minmax(180px, 1fr))',
-            gap: '16px',
-            marginTop: '16px',
-          }}
-        >
-          <div>
-            <label htmlFor="trf-quantity">Quantity *</label>
-            <input
-              id="trf-quantity"
-              type="number"
-              step="0.001"
-              min="0.001"
-              placeholder="e.g. 10"
-              value={quantity}
-              onChange={(e) => setQuantity(e.target.value)}
-              required
-            />
-            {insufficientStock && (
-              <p style={{ color: '#c53030', fontSize: '11px', margin: '4px 0 0' }}>
-                Requested quantity ({baseQuantity} pcs) exceeds source available stock ({sourceStock} pcs).
-              </p>
-            )}
-          </div>
-
-          <div>
-            <label htmlFor="trf-unit">Unit *</label>
-            <select
-              id="trf-unit"
-              value={unit}
-              onChange={(e) => setUnit(e.target.value)}
-              required
-            >
-              <option value="piece">Piece (Base Unit)</option>
-              {packSize ? (
-                <option value="master box">Master Box ({packSize} pcs)</option>
-              ) : null}
-            </select>
-            {!packSize && (
-              <span style={{ fontSize: '11px', color: '#687e71', display: 'block', marginTop: '4px' }}>
-                Item has no master box pack size configured.
-              </span>
-            )}
-          </div>
-
-          <div>
-            <label htmlFor="trf-base-qty">Total Base Quantity (Authoritative)</label>
-            <input
-              id="trf-base-qty"
-              type="text"
-              readOnly
-              value={formatQuantityWithUnit(baseQuantity, 'piece')}
-              style={{ backgroundColor: '#f5f5f5', color: '#1e382b', fontWeight: 600 }}
-            />
-          </div>
-        </div>
-
-        {/* Costing & Valuation (Read-only WAC and Calculated Transfer Value) */}
-        <div
-          style={{
-            display: 'grid',
-            gridTemplateColumns: 'repeat(auto-fit, minmax(200px, 1fr))',
-            gap: '16px',
-            marginTop: '16px',
-            padding: '14px 16px',
-            backgroundColor: '#f7faf8',
-            borderRadius: '6px',
-            border: '1px solid #d9e3dc',
-          }}
-        >
-          <div>
-            <label style={{ fontSize: '12px', color: '#55695e' }}>Transfer Cost / Piece (Source WAC)</label>
-            <div style={{ fontSize: '16px', fontWeight: 700, color: '#1e382b', marginTop: '4px' }}>
-              {money(sourceWac)}
-            </div>
-            <span style={{ fontSize: '11px', color: '#6b8273' }}>
-              Snapshot taken from source warehouse at time of transfer
-            </span>
-          </div>
-
-          <div>
-            <label style={{ fontSize: '12px', color: '#55695e' }}>Transfer Value</label>
-            <div style={{ fontSize: '16px', fontWeight: 700, color: '#1e382b', marginTop: '4px' }}>
-              {money(transferValue)}
-            </div>
-            <span style={{ fontSize: '11px', color: '#6b8273' }}>
-              {baseQuantity} pcs × {money(sourceWac)}
-            </span>
-          </div>
-
-          <div>
-            <label style={{ fontSize: '12px', color: '#55695e' }}>Projected Destination WAC</label>
-            <div style={{ fontSize: '16px', fontWeight: 700, color: '#027a48', marginTop: '4px' }}>
-              {money(projectedDestWac)}
-            </div>
-            <span style={{ fontSize: '11px', color: '#6b8273' }}>
-              {destStock <= 0 ? 'Destination stock is 0; enters at transfer cost' : 'Weighted average across current + incoming stock'}
-            </span>
-          </div>
-        </div>
-
-        {/* Reason & Notes */}
-        <div
-          style={{
-            display: 'grid',
-            gridTemplateColumns: 'repeat(auto-fit, minmax(240px, 1fr))',
-            gap: '16px',
-            marginTop: '16px',
-          }}
-        >
-          <div>
-            <label htmlFor="trf-reason">Reason for Transfer *</label>
-            <select
-              id="trf-reason"
-              value={reason}
-              onChange={(e) => setReason(e.target.value)}
-              required
-            >
-              {REASONS.map((r) => (
-                <option key={r} value={r}>
-                  {r}
-                </option>
-              ))}
-            </select>
-          </div>
-
-          <div>
-            <label htmlFor="trf-note">Note {reason === 'Other' ? '*' : '(Optional)'}</label>
-            <input
-              id="trf-note"
-              type="text"
-              placeholder={reason === 'Other' ? 'Mandatory explanation for Other' : 'Additional operational notes'}
-              value={note}
-              onChange={(e) => setNote(e.target.value)}
-              required={reason === 'Other'}
-            />
-            {otherNeedsNote && (
-              <span style={{ color: '#c53030', fontSize: '11px', display: 'block', marginTop: '4px' }}>
-                A note is mandatory when selecting reason &quot;Other&quot;.
-              </span>
-            )}
-          </div>
-        </div>
-
-        <div style={{ marginTop: '24px', display: 'flex', gap: '12px', justifyContent: 'flex-end' }}>
-          <Link to="/inventory/transfers" className="quiet-button" style={{ border: '1px solid #cbd5cd' }}>
-            Cancel
-          </Link>
           <button
-            type="submit"
-            className="primary-button"
+            type="button"
+            className="primary-button submit-invoice"
+            onClick={handleSubmit}
             disabled={!canSubmit}
-            style={{ minWidth: '140px' }}
           >
-            {submitting ? 'Transferring...' : 'Execute Transfer'}
+            {submitting
+              ? 'Transferring...'
+              : `Execute transfer${rows.length > 1 ? ` (${rows.length} products)` : ''}`}
           </button>
-        </div>
-      </form>
+          <p className="summary-note">
+            Each product leaves {sourceName} at its current average cost and arrives in {destinationName} at the same
+            cost, so company stock and value do not change. If any product is short, nothing moves.
+          </p>
+        </aside>
+      </div>
     </section>
   )
 }

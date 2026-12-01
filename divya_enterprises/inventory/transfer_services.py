@@ -1,21 +1,27 @@
-"""Warehouse Transfer service: atomic stock transfer between warehouses with WAC tracking.
+"""Warehouse Transfer service: atomic multi-product stock transfer between warehouses.
+
+A transfer is a header (number, source, destination, reason, note, date,
+total value) plus one line per product moved.
 
 Strict rules:
 - Base units (pieces) are authoritative.
 - Master box quantity is converted using product's units_per_master_box dynamic attribute.
 - Source and destination warehouses must be different and active.
-- Product must be active.
+- Every product must be active and appear on at most one line.
 - Source warehouse WAC remains unchanged.
 - Destination warehouse WAC is recalculated using weighted-average cost formula.
 - Total company inventory valuation remains unchanged.
-- Exactly two StockLedger movements: WAREHOUSE_TRANSFER_OUT and WAREHOUSE_TRANSFER_IN.
-- Deadlock-free row locking by ordering warehouse IDs.
+- Two StockLedger movements per line: WAREHOUSE_TRANSFER_OUT and WAREHOUSE_TRANSFER_IN.
+- One transaction: if any line fails (validation, stock), nothing moves.
+- Deadlock-free row locking in one deterministic order: products by id, then
+  balances by (product id, warehouse id). Products-before-balances matches
+  invoice and purchase posting.
 - Numbering is allocated inside the same atomic transaction.
-- Immutability: transfers and ledger rows are append-only.
+- Immutability: transfers, lines and ledger rows are append-only.
 """
 
 from datetime import date
-from decimal import Decimal, ROUND_HALF_UP
+from decimal import Decimal, InvalidOperation, ROUND_HALF_UP
 
 from django.db import connection, transaction
 from rest_framework import serializers
@@ -26,9 +32,9 @@ from .models import (
     InventoryBalance,
     Product,
     StockLedger,
-    Warehouse,
     WarehouseTransfer,
     WarehouseTransferIdempotencyKey,
+    WarehouseTransferLineItem,
 )
 from .purchase_services import _master_box_size
 from .services import ensure_inventory_balance, sellable_stock_total, stock_quantity_text
@@ -37,6 +43,9 @@ from .transfer_numbering import next_transfer_number
 
 MONEY_QUANTUM = Decimal("0.01")
 QUANTITY_QUANTUM = Decimal("0.001")
+# Generous for a van load (~40 products) while bounding how many rows one
+# request can lock.
+MAX_TRANSFER_LINES = 200
 
 
 def _money(value):
@@ -47,24 +56,79 @@ def _quantity(value):
     return Decimal(str(value)).quantize(QUANTITY_QUANTUM)
 
 
+def _to_decimal(value):
+    try:
+        return Decimal(str(value))
+    except (InvalidOperation, ValueError, TypeError):
+        return None
+
+
+def _validate_line(row_number, item):
+    """Resolve one requested line into authoritative base units.
+
+    Returns (validated_line, error_message); exactly one of them is None.
+    Messages name the product when there is one, else the row number.
+    """
+    item = item or {}
+    product = item.get("product")
+    if product is None:
+        return None, f"Row {row_number}: choose a product."
+    name = product.name
+    if not getattr(product, "is_active", True):
+        return None, f"{name} is inactive and cannot be transferred."
+
+    unit = str(item.get("unit") or WarehouseTransfer.UNIT_PIECE).strip().lower()
+    if unit not in {WarehouseTransfer.UNIT_PIECE, WarehouseTransfer.UNIT_MASTER_BOX}:
+        return None, f"{name}: unknown unit '{item.get('unit')}'; use piece or master box."
+
+    if unit == WarehouseTransfer.UNIT_MASTER_BOX:
+        master_box = _master_box_size(product)
+        if master_box is None or master_box <= 0:
+            return None, f"{name} has no master box size; transfer it in pieces."
+        factor = Decimal(master_box)
+        submitted = item.get("conversion_factor")
+        if submitted not in (None, ""):
+            submitted_factor = _to_decimal(submitted)
+            if submitted_factor is None:
+                return None, f"{name}: the master box size is not a valid number."
+            if submitted_factor != factor:
+                return None, f"{name}: a master box holds {master_box} pieces (got {submitted})."
+    else:
+        factor = Decimal(1)
+
+    quantity = _to_decimal(item.get("quantity"))
+    if quantity is None:
+        return None, f"{name}: enter a valid quantity."
+    if quantity <= 0:
+        return None, f"{name}: quantity must be greater than zero."
+    base_quantity = _quantity(quantity * factor)
+    if base_quantity <= 0:
+        return None, f"{name}: quantity in pieces must be greater than zero."
+
+    return {
+        "product": product,
+        "quantity": quantity,
+        "unit": unit,
+        "conversion_factor": factor,
+        "base_quantity": base_quantity,
+    }, None
+
+
 def validate_transfer_payload(
     *,
-    product,
     source_warehouse,
     destination_warehouse,
-    quantity,
-    unit,
+    line_items,
     reason,
     effective_date,
     note="",
-    conversion_factor=None,
 ):
-    """Validate input parameters before acquiring locks."""
-    if not product:
-        raise serializers.ValidationError({"product": "Product is required."})
-    if not getattr(product, "is_active", True):
-        raise serializers.ValidationError({"product": "Product must be active."})
+    """Validate the header and every line before acquiring locks.
 
+    ``line_items`` is a list of dicts: product (Product), quantity, unit,
+    optional conversion_factor. All line problems are reported together.
+    Stock availability is checked later, under lock.
+    """
     if not source_warehouse:
         raise serializers.ValidationError({"source_warehouse": "Source warehouse is required."})
     if not destination_warehouse:
@@ -83,47 +147,6 @@ def validate_transfer_payload(
         raise serializers.ValidationError(
             {"destination_warehouse": "Destination warehouse must be active for a new transfer."}
         )
-
-    # Unit & Conversion Factor
-    normalized_unit = str(unit or WarehouseTransfer.UNIT_PIECE).strip().lower()
-    if normalized_unit not in {WarehouseTransfer.UNIT_PIECE, WarehouseTransfer.UNIT_MASTER_BOX}:
-        raise serializers.ValidationError(
-            {"unit": f"Unknown unit '{unit}'; use 'piece' or 'master box'."}
-        )
-
-    if normalized_unit == WarehouseTransfer.UNIT_MASTER_BOX:
-        master_box = _master_box_size(product)
-        if master_box is None or master_box <= 0:
-            raise serializers.ValidationError(
-                {"unit": f"{product.name} has no master box size; transfer it in base units (piece)."}
-            )
-        resolved_factor = Decimal(master_box)
-        if conversion_factor is not None:
-            try:
-                cf = Decimal(str(conversion_factor))
-                if cf != resolved_factor:
-                    raise serializers.ValidationError(
-                        {
-                            "conversion_factor": f"Master box conversion for {product.name} must be {master_box} (got {conversion_factor})."
-                        }
-                    )
-            except (ValueError, TypeError):
-                raise serializers.ValidationError({"conversion_factor": "Invalid conversion factor."})
-    else:
-        resolved_factor = Decimal(1)
-
-    # Quantity
-    try:
-        qty = Decimal(str(quantity))
-    except (ValueError, TypeError):
-        raise serializers.ValidationError({"quantity": "A valid numeric quantity is required."})
-
-    if qty <= 0:
-        raise serializers.ValidationError({"quantity": "Quantity must be greater than zero."})
-
-    base_quantity = _quantity(qty * resolved_factor)
-    if base_quantity <= 0:
-        raise serializers.ValidationError({"quantity": "Base quantity in pieces must be greater than zero."})
 
     # Effective Date
     if not effective_date:
@@ -146,182 +169,249 @@ def validate_transfer_payload(
     if reason == WarehouseTransfer.REASON_OTHER and not note:
         raise serializers.ValidationError({"note": "A note is required when reason is 'Other'."})
 
+    # Lines
+    line_items = list(line_items or [])
+    if not line_items:
+        raise serializers.ValidationError({"line_items": "Add at least one product to transfer."})
+    if len(line_items) > MAX_TRANSFER_LINES:
+        raise serializers.ValidationError(
+            {"line_items": f"A transfer can move at most {MAX_TRANSFER_LINES} products; split it into two transfers."}
+        )
+
+    validated_lines = []
+    errors = []
+    seen = set()
+    for row_number, item in enumerate(line_items, start=1):
+        line, error = _validate_line(row_number, item)
+        if error:
+            errors.append(error)
+            continue
+        product_id = line["product"].pk
+        if product_id in seen:
+            message = f"{line['product'].name} is listed more than once; combine it into one row."
+            if message not in errors:
+                errors.append(message)
+            continue
+        seen.add(product_id)
+        validated_lines.append(line)
+    if errors:
+        raise serializers.ValidationError({"line_items": errors})
+
     return {
-        "product": product,
         "source_warehouse": source_warehouse,
         "destination_warehouse": destination_warehouse,
-        "quantity": qty,
-        "unit": normalized_unit,
-        "conversion_factor": resolved_factor,
-        "base_quantity": base_quantity,
+        "line_items": validated_lines,
         "effective_date": effective_date,
         "reason": reason,
         "note": note,
     }
 
 
+def _short_stock_message(product, warehouse, available, requested):
+    unit = product.base_unit
+    if available <= 0:
+        left = "none available"
+    else:
+        left = f"only {stock_quantity_text(available, unit)} available"
+    return (
+        f"Not enough stock for {product.name} in {warehouse.name} — {left}, "
+        f"{stock_quantity_text(requested, unit)} requested."
+    )
+
+
 @transaction.atomic
 def post_warehouse_transfer(
     *,
-    product,
     source_warehouse,
     destination_warehouse,
-    quantity,
-    unit,
+    line_items,
     reason,
     effective_date,
     created_by,
     note="",
-    conversion_factor=None,
     idempotency_key=None,
     request_hash="",
 ):
-    """Execute a warehouse stock transfer atomically with safe ordered locking."""
+    """Execute a multi-product warehouse transfer atomically with ordered locking."""
     validated = validate_transfer_payload(
-        product=product,
         source_warehouse=source_warehouse,
         destination_warehouse=destination_warehouse,
-        quantity=quantity,
-        unit=unit,
+        line_items=line_items,
         reason=reason,
         effective_date=effective_date,
         note=note,
-        conversion_factor=conversion_factor,
     )
 
-    p_obj = validated["product"]
     src_wh = validated["source_warehouse"]
     dst_wh = validated["destination_warehouse"]
-    base_qty = validated["base_quantity"]
     eff_date = validated["effective_date"]
     transfer_reason = validated["reason"]
     transfer_note = validated["note"]
-
-    # 1. Order warehouses to prevent deadlocks
+    # Lines keep the order the user entered them; locks follow product id.
+    lines = validated["line_items"]
+    product_ids = sorted(line["product"].pk for line in lines)
     ordered_warehouses = sorted([src_wh, dst_wh], key=lambda w: w.pk)
-    for wh in ordered_warehouses:
-        ensure_inventory_balance(product=p_obj, warehouse=wh, created_by=created_by)
 
-    # 2. Lock balances and product
-    locked_balances = {
-        wh.pk: InventoryBalance.objects.select_for_update().get(product=p_obj, warehouse=wh)
-        for wh in ordered_warehouses
+    # 1. Lock products in id order (evaluated as a list so the order holds).
+    locked_products = {
+        product.pk: product
+        for product in Product.objects.select_for_update().filter(pk__in=product_ids).order_by("pk")
     }
-    locked_product = Product.objects.select_for_update().get(pk=p_obj.pk)
-
-    source_balance = locked_balances[src_wh.pk]
-    dest_balance = locked_balances[dst_wh.pk]
-
-    src_qty = source_balance.quantity_on_hand
-    src_wac = source_balance.average_cost
-
-    # 3. Source availability check
-    if src_qty < base_qty:
+    inactive = [locked_products[pid].name for pid in product_ids if not locked_products[pid].is_active]
+    if inactive:
         raise serializers.ValidationError(
-            {
-                "quantity": (
-                    f"Insufficient stock in source warehouse '{src_wh.name}'. "
-                    f"Available: {stock_quantity_text(src_qty, p_obj.base_unit)}, "
-                    f"Requested: {stock_quantity_text(base_qty, p_obj.base_unit)}."
-                )
-            }
+            {"line_items": [f"{name} is inactive and cannot be transferred." for name in inactive]}
         )
 
-    # 4. Cost snapshot from source
-    unit_cost_snapshot = src_wac
-    transfer_value = _money(base_qty * unit_cost_snapshot)
+    # 2. Make sure every balance row exists, then lock them in (product, warehouse) order.
+    for pid in product_ids:
+        for wh in ordered_warehouses:
+            ensure_inventory_balance(product=locked_products[pid], warehouse=wh, created_by=created_by)
+    balances = {}
+    for pid in product_ids:
+        for wh in ordered_warehouses:
+            balances[(pid, wh.pk)] = InventoryBalance.objects.select_for_update().get(
+                product_id=pid, warehouse=wh
+            )
 
-    # 5. New source state
-    new_src_qty = _quantity(src_qty - base_qty)
-    new_src_wac = src_wac  # Decreases do not change source WAC
+    # 3. Every line must have enough stock at the source; report all short lines at once.
+    short = []
+    for line in lines:
+        pid = line["product"].pk
+        available = balances[(pid, src_wh.pk)].quantity_on_hand
+        if available < line["base_quantity"]:
+            short.append(_short_stock_message(locked_products[pid], src_wh, available, line["base_quantity"]))
+    if short:
+        raise serializers.ValidationError({"line_items": short})
 
-    # 6. New destination state & WAC
-    dst_qty = dest_balance.quantity_on_hand
-    dst_wac = dest_balance.average_cost
-    new_dst_qty = _quantity(dst_qty + base_qty)
-
-    if dst_qty <= Decimal("0.000"):
-        new_dst_wac = unit_cost_snapshot
-    else:
-        existing_val = dst_qty * dst_wac
-        incoming_val = base_qty * unit_cost_snapshot
-        new_dst_wac = _money((existing_val + incoming_val) / new_dst_qty)
-
-    # 7. Mutate inventory balances with DB session guard
+    # 4. Compute each line's movement and the new balance states.
     with connection.cursor() as cursor:
         cursor.execute("SET LOCAL stockbill.allow_inventory_mutation = 'on'")
 
-    source_balance._allow_service_update = True
-    source_balance.quantity_on_hand = new_src_qty
-    source_balance.average_cost = new_src_wac
-    source_balance.save(update_fields=["quantity_on_hand", "average_cost", "updated_at"])
+    movements = []
+    header_value = Decimal("0.00")
+    for line in lines:
+        pid = line["product"].pk
+        base_qty = line["base_quantity"]
+        source_balance = balances[(pid, src_wh.pk)]
+        dest_balance = balances[(pid, dst_wh.pk)]
 
-    dest_balance._allow_service_update = True
-    dest_balance.quantity_on_hand = new_dst_qty
-    dest_balance.average_cost = new_dst_wac
-    dest_balance.save(update_fields=["quantity_on_hand", "average_cost", "updated_at"])
+        src_qty = source_balance.quantity_on_hand
+        src_wac = source_balance.average_cost
+        unit_cost_snapshot = src_wac
+        line_value = _money(base_qty * unit_cost_snapshot)
+        header_value += line_value
 
-    # 8. Product cached stock
-    total_stock = sellable_stock_total(locked_product)
-    locked_product._allow_stock_cache_update = True
-    locked_product.current_stock = total_stock
-    locked_product.save(update_fields=["current_stock", "updated_at"])
+        new_src_qty = _quantity(src_qty - base_qty)  # Decreases do not change source WAC
 
-    # 9. Allocate sequential transfer number inside this transaction
+        dst_qty = dest_balance.quantity_on_hand
+        dst_wac = dest_balance.average_cost
+        new_dst_qty = _quantity(dst_qty + base_qty)
+        if dst_qty <= Decimal("0.000"):
+            new_dst_wac = unit_cost_snapshot
+        else:
+            new_dst_wac = _money((dst_qty * dst_wac + base_qty * unit_cost_snapshot) / new_dst_qty)
+
+        source_balance._allow_service_update = True
+        source_balance.quantity_on_hand = new_src_qty
+        source_balance.save(update_fields=["quantity_on_hand", "average_cost", "updated_at"])
+
+        dest_balance._allow_service_update = True
+        dest_balance.quantity_on_hand = new_dst_qty
+        dest_balance.average_cost = new_dst_wac
+        dest_balance.save(update_fields=["quantity_on_hand", "average_cost", "updated_at"])
+
+        movements.append(
+            {
+                **line,
+                "product": locked_products[pid],
+                "unit_cost_snapshot": unit_cost_snapshot,
+                "transfer_value": line_value,
+                "source_previous_quantity": src_qty,
+                "source_resulting_quantity": new_src_qty,
+                "source_wac": src_wac,
+                "destination_previous_quantity": dst_qty,
+                "destination_resulting_quantity": new_dst_qty,
+                "destination_previous_wac": dst_wac,
+                "destination_resulting_wac": new_dst_wac,
+            }
+        )
+
+    # 5. Product cached stock (sellable warehouses only), in lock order.
+    for pid in product_ids:
+        product = locked_products[pid]
+        product._allow_stock_cache_update = True
+        product.current_stock = sellable_stock_total(product)
+        product.save(update_fields=["current_stock", "updated_at"])
+
+    # 6. Allocate sequential transfer number inside this transaction.
     trf_number = next_transfer_number(eff_date)
 
-    # 10. Create WarehouseTransfer record
+    # 7. Header, then one line per product.
     transfer = WarehouseTransfer.objects.create(
         transfer_number=trf_number,
-        product=locked_product,
         source_warehouse=src_wh,
         destination_warehouse=dst_wh,
-        quantity=validated["quantity"],
-        unit=validated["unit"],
-        conversion_factor=validated["conversion_factor"],
-        base_quantity=base_qty,
-        unit_cost_snapshot=unit_cost_snapshot,
-        transfer_value=transfer_value,
+        transfer_value=_money(header_value),
         reason=transfer_reason,
         note=transfer_note,
         effective_date=eff_date,
         created_by=created_by,
     )
+    WarehouseTransferLineItem.objects.bulk_create(
+        [
+            WarehouseTransferLineItem(
+                transfer=transfer,
+                product=m["product"],
+                quantity=m["quantity"],
+                unit=m["unit"],
+                conversion_factor=m["conversion_factor"],
+                base_quantity=m["base_quantity"],
+                unit_cost_snapshot=m["unit_cost_snapshot"],
+                transfer_value=m["transfer_value"],
+            )
+            for m in movements
+        ]
+    )
 
-    # 11. Create TWO StockLedger movements
+    # 8. Two StockLedger movements per line.
     ledger_note = f"{transfer_reason}: {transfer_note}".strip(": ")
+    ledger_rows = []
+    for m in movements:
+        ledger_rows.append(
+            StockLedger(
+                product=m["product"],
+                warehouse=src_wh,
+                quantity_change=-m["base_quantity"],
+                quantity_delta=-m["base_quantity"],
+                movement_type=StockLedger.WAREHOUSE_TRANSFER_OUT,
+                reference=trf_number,
+                reference_type="WarehouseTransfer",
+                reference_id=transfer.pk,
+                unit_cost=m["unit_cost_snapshot"],
+                reason=f"Transfer to {dst_wh.name} - {ledger_note}".strip(" -"),
+                created_by=created_by,
+            )
+        )
+        ledger_rows.append(
+            StockLedger(
+                product=m["product"],
+                warehouse=dst_wh,
+                quantity_change=m["base_quantity"],
+                quantity_delta=m["base_quantity"],
+                movement_type=StockLedger.WAREHOUSE_TRANSFER_IN,
+                reference=trf_number,
+                reference_type="WarehouseTransfer",
+                reference_id=transfer.pk,
+                unit_cost=m["unit_cost_snapshot"],
+                reason=f"Transfer from {src_wh.name} - {ledger_note}".strip(" -"),
+                created_by=created_by,
+            )
+        )
+    for row in ledger_rows:
+        row.save()
 
-    # Source: WAREHOUSE_TRANSFER_OUT
-    StockLedger.objects.create(
-        product=locked_product,
-        warehouse=src_wh,
-        quantity_change=-base_qty,
-        quantity_delta=-base_qty,
-        movement_type=StockLedger.WAREHOUSE_TRANSFER_OUT,
-        reference=trf_number,
-        reference_type="WarehouseTransfer",
-        reference_id=transfer.pk,
-        unit_cost=unit_cost_snapshot,
-        reason=f"Transfer to {dst_wh.name} - {ledger_note}".strip(" -"),
-        created_by=created_by,
-    )
-
-    # Destination: WAREHOUSE_TRANSFER_IN
-    StockLedger.objects.create(
-        product=locked_product,
-        warehouse=dst_wh,
-        quantity_change=base_qty,
-        quantity_delta=base_qty,
-        movement_type=StockLedger.WAREHOUSE_TRANSFER_IN,
-        reference=trf_number,
-        reference_type="WarehouseTransfer",
-        reference_id=transfer.pk,
-        unit_cost=unit_cost_snapshot,
-        reason=f"Transfer from {src_wh.name} - {ledger_note}".strip(" -"),
-        created_by=created_by,
-    )
-
-    # 12. AuditLog
+    # 9. AuditLog: header facts plus every line's before/after state.
     AuditLog.objects.create(
         user=created_by,
         action="warehouse_transfer_created",
@@ -333,28 +423,35 @@ def post_warehouse_transfer(
             "source_warehouse_name": src_wh.name,
             "destination_warehouse_id": dst_wh.pk,
             "destination_warehouse_name": dst_wh.name,
-            "product_id": locked_product.pk,
-            "product_name": locked_product.name,
-            "quantity": str(validated["quantity"]),
-            "unit": validated["unit"],
-            "conversion_factor": str(validated["conversion_factor"]),
-            "base_quantity": str(base_qty),
-            "unit_cost_snapshot": str(unit_cost_snapshot),
-            "transfer_value": str(transfer_value),
+            "transfer_value": str(transfer.transfer_value),
+            "line_count": len(movements),
             "reason": transfer_reason,
             "note": transfer_note,
             "effective_date": str(eff_date),
-            "source_previous_quantity": str(src_qty),
-            "source_resulting_quantity": str(new_src_qty),
-            "source_wac": str(src_wac),
-            "destination_previous_quantity": str(dst_qty),
-            "destination_resulting_quantity": str(new_dst_qty),
-            "destination_previous_wac": str(dst_wac),
-            "destination_resulting_wac": str(new_dst_wac),
+            "lines": [
+                {
+                    "product_id": m["product"].pk,
+                    "product_name": m["product"].name,
+                    "quantity": str(m["quantity"]),
+                    "unit": m["unit"],
+                    "conversion_factor": str(m["conversion_factor"]),
+                    "base_quantity": str(m["base_quantity"]),
+                    "unit_cost_snapshot": str(m["unit_cost_snapshot"]),
+                    "transfer_value": str(m["transfer_value"]),
+                    "source_previous_quantity": str(m["source_previous_quantity"]),
+                    "source_resulting_quantity": str(m["source_resulting_quantity"]),
+                    "source_wac": str(m["source_wac"]),
+                    "destination_previous_quantity": str(m["destination_previous_quantity"]),
+                    "destination_resulting_quantity": str(m["destination_resulting_quantity"]),
+                    "destination_previous_wac": str(m["destination_previous_wac"]),
+                    "destination_resulting_wac": str(m["destination_resulting_wac"]),
+                }
+                for m in movements
+            ],
         },
     )
 
-    # 13. Idempotency Key
+    # 10. Idempotency Key
     if idempotency_key:
         WarehouseTransferIdempotencyKey.objects.create(
             key=idempotency_key,

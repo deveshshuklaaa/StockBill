@@ -24,6 +24,7 @@ from .models import (
     TaxRate,
     Warehouse,
     WarehouseTransfer,
+    WarehouseTransferLineItem,
 )
 
 
@@ -1022,9 +1023,28 @@ class OpeningStockCreateSerializer(serializers.Serializer):
         )
 
 
-class WarehouseTransferSerializer(serializers.ModelSerializer):
+class WarehouseTransferLineItemSerializer(serializers.ModelSerializer):
     product_name = serializers.CharField(source="product.name", read_only=True)
     product_sku = serializers.CharField(source="product.sku", read_only=True)
+
+    class Meta:
+        model = WarehouseTransferLineItem
+        fields = [
+            "id",
+            "product",
+            "product_name",
+            "product_sku",
+            "quantity",
+            "unit",
+            "conversion_factor",
+            "base_quantity",
+            "unit_cost_snapshot",
+            "transfer_value",
+        ]
+        read_only_fields = fields
+
+
+class WarehouseTransferSerializer(serializers.ModelSerializer):
     source_warehouse_name = serializers.CharField(source="source_warehouse.name", read_only=True)
     source_warehouse_code = serializers.CharField(source="source_warehouse.code", read_only=True)
     destination_warehouse_name = serializers.CharField(source="destination_warehouse.name", read_only=True)
@@ -1032,26 +1052,24 @@ class WarehouseTransferSerializer(serializers.ModelSerializer):
     created_by_username = serializers.CharField(
         source="created_by.username", read_only=True, default=""
     )
+    line_items = WarehouseTransferLineItemSerializer(many=True, read_only=True)
+    line_count = serializers.SerializerMethodField()
+    total_base_quantity = serializers.SerializerMethodField()
 
     class Meta:
         model = WarehouseTransfer
         fields = [
             "id",
             "transfer_number",
-            "product",
-            "product_name",
-            "product_sku",
             "source_warehouse",
             "source_warehouse_name",
             "source_warehouse_code",
             "destination_warehouse",
             "destination_warehouse_name",
             "destination_warehouse_code",
-            "quantity",
-            "unit",
-            "conversion_factor",
-            "base_quantity",
-            "unit_cost_snapshot",
+            "line_items",
+            "line_count",
+            "total_base_quantity",
             "transfer_value",
             "reason",
             "note",
@@ -1063,26 +1081,40 @@ class WarehouseTransferSerializer(serializers.ModelSerializer):
         ]
         read_only_fields = fields
 
+    # Both read the prefetched line_items, so a list page costs one extra query.
+    def get_line_count(self, obj):
+        return len(obj.line_items.all())
 
-class WarehouseTransferCreateSerializer(serializers.Serializer):
+    def get_total_base_quantity(self, obj):
+        total = sum((line.base_quantity for line in obj.line_items.all()), Decimal("0.000"))
+        return str(total.quantize(Decimal("0.001")))
+
+
+class WarehouseTransferLineInputSerializer(serializers.Serializer):
+    # Any product id resolves here; the service rejects inactive ones with a
+    # message that names the product.
     product = serializers.PrimaryKeyRelatedField(
-        queryset=Product.objects.filter(is_active=True)
+        queryset=Product.objects.all(),
+        error_messages={"does_not_exist": "That product no longer exists."},
     )
-    source_warehouse = serializers.PrimaryKeyRelatedField(
-        queryset=Warehouse.objects.filter(is_active=True)
-    )
-    destination_warehouse = serializers.PrimaryKeyRelatedField(
-        queryset=Warehouse.objects.filter(is_active=True)
-    )
-    quantity = serializers.DecimalField(
-        max_digits=12, decimal_places=3, min_value=Decimal("0.001")
-    )
+    # No min_value: the service words the "greater than zero" error with the product name.
+    quantity = serializers.DecimalField(max_digits=12, decimal_places=3)
     unit = serializers.ChoiceField(
         choices=WarehouseTransfer.UNIT_CHOICES, default=WarehouseTransfer.UNIT_PIECE
     )
     conversion_factor = serializers.DecimalField(
         max_digits=12, decimal_places=3, required=False, allow_null=True
     )
+
+
+class WarehouseTransferCreateSerializer(serializers.Serializer):
+    source_warehouse = serializers.PrimaryKeyRelatedField(
+        queryset=Warehouse.objects.filter(is_active=True)
+    )
+    destination_warehouse = serializers.PrimaryKeyRelatedField(
+        queryset=Warehouse.objects.filter(is_active=True)
+    )
+    line_items = WarehouseTransferLineInputSerializer(many=True, allow_empty=True)
     reason = serializers.CharField(max_length=100)
     note = serializers.CharField(required=False, allow_blank=True, default="")
     effective_date = serializers.DateField()
@@ -1091,12 +1123,9 @@ class WarehouseTransferCreateSerializer(serializers.Serializer):
         from .transfer_services import validate_transfer_payload
 
         validate_transfer_payload(
-            product=attrs["product"],
             source_warehouse=attrs["source_warehouse"],
             destination_warehouse=attrs["destination_warehouse"],
-            quantity=attrs["quantity"],
-            unit=attrs.get("unit", WarehouseTransfer.UNIT_PIECE),
-            conversion_factor=attrs.get("conversion_factor"),
+            line_items=attrs["line_items"],
             reason=attrs["reason"],
             note=attrs.get("note", ""),
             effective_date=attrs["effective_date"],
@@ -1112,12 +1141,9 @@ class WarehouseTransferCreateSerializer(serializers.Serializer):
         request_hash = self.context.get("request_hash", "")
 
         return post_warehouse_transfer(
-            product=validated_data["product"],
             source_warehouse=validated_data["source_warehouse"],
             destination_warehouse=validated_data["destination_warehouse"],
-            quantity=validated_data["quantity"],
-            unit=validated_data.get("unit", WarehouseTransfer.UNIT_PIECE),
-            conversion_factor=validated_data.get("conversion_factor"),
+            line_items=validated_data["line_items"],
             reason=validated_data["reason"],
             note=validated_data.get("note", ""),
             effective_date=validated_data["effective_date"],

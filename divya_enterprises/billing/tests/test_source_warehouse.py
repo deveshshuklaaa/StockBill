@@ -47,11 +47,9 @@ class SourceWarehouseInvoiceTests(APITestCase):
         self.van = Warehouse.objects.create(name="Van 1", code="VAN1")
         # Move 30 to the van (carries WAC 60 across).
         post_warehouse_transfer(
-            product=self.product,
             source_warehouse=self.main,
             destination_warehouse=self.van,
-            quantity=Decimal("30"),
-            unit="piece",
+            line_items=[{"product": self.product, "quantity": Decimal("30"), "unit": "piece"}],
             reason="Load van",
             effective_date=date.today(),
             created_by=self.user,
