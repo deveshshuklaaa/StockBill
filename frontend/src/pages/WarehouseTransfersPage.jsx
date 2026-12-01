@@ -19,6 +19,26 @@ const REASONS_ALL = [
   'Other',
 ]
 
+// "Parle-G, Soya Snax +3 more" with the product count underneath.
+function ProductsSummary({ lines }) {
+  const names = lines.map((l) => l.product_name)
+  const shown = names.slice(0, 2).join(', ')
+  const more = names.length - 2
+  return (
+    <div>
+      <strong>
+        {shown || '—'}
+        {more > 0 ? ` +${more} more` : ''}
+      </strong>
+      <span style={{ display: 'block', fontSize: '11px', color: '#667d70' }}>
+        {lines.length === 1
+          ? lines[0].product_sku || '1 product'
+          : `${lines.length} products`}
+      </span>
+    </div>
+  )
+}
+
 export default function WarehouseTransfersPage() {
   const { user } = useAuth()
   const isAdmin = user?.role === 'admin'
@@ -214,12 +234,10 @@ export default function WarehouseTransfersPage() {
                 <tr>
                   <th>Transfer #</th>
                   <th>Date</th>
-                  <th>Product</th>
+                  <th>Products</th>
                   <th>Source</th>
                   <th>Destination</th>
-                  <th style={{ textAlign: 'right' }}>Entered Qty</th>
-                  <th style={{ textAlign: 'right' }}>Base Qty</th>
-                  <th style={{ textAlign: 'right' }}>Cost / Pcs</th>
+                  <th style={{ textAlign: 'right' }}>Total Pieces</th>
                   <th style={{ textAlign: 'right' }}>Transfer Value</th>
                   <th>Reason</th>
                 </tr>
@@ -237,14 +255,7 @@ export default function WarehouseTransfersPage() {
                     </td>
                     <td>{item.effective_date}</td>
                     <td>
-                      <div>
-                        <strong>{item.product_name}</strong>
-                        {item.product_sku && (
-                          <span style={{ display: 'block', fontSize: '11px', color: '#667d70' }}>
-                            {item.product_sku}
-                          </span>
-                        )}
-                      </div>
+                      <ProductsSummary lines={item.line_items || []} />
                     </td>
                     <td>
                       <span className="type-chip" style={{ background: '#fef3f2', color: '#b42318' }}>
@@ -256,14 +267,8 @@ export default function WarehouseTransfersPage() {
                         {item.destination_warehouse_code || item.destination_warehouse_name}
                       </span>
                     </td>
-                    <td style={{ textAlign: 'right' }}>
-                      {Number(item.quantity).toLocaleString()} {item.unit}
-                    </td>
                     <td style={{ textAlign: 'right', fontWeight: 600 }}>
-                      {formatQuantityWithUnit(item.base_quantity, 'piece')}
-                    </td>
-                    <td style={{ textAlign: 'right' }}>
-                      {money(item.unit_cost_snapshot)}
+                      {formatQuantityWithUnit(item.total_base_quantity, 'piece')}
                     </td>
                     <td style={{ textAlign: 'right', fontWeight: 600 }}>
                       {money(item.transfer_value)}

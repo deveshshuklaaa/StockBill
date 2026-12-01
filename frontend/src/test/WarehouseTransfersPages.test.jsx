@@ -48,32 +48,102 @@ const SAMPLE_WAREHOUSES = [
   { id: 2, name: 'Branch Store', code: 'BRANCH' },
 ]
 
+const LINE_192 = {
+  id: 1,
+  product: 181,
+  product_name: "Chheda's Soya Snax",
+  product_sku: 'TEST-SKU-192',
+  quantity: '2.000',
+  unit: 'master box',
+  conversion_factor: '192.000',
+  base_quantity: '384.000',
+  unit_cost_snapshot: '6.20',
+  transfer_value: '2380.80',
+}
+
+const LINE_PIECE = {
+  id: 2,
+  product: 182,
+  product_name: 'Parle-G 100g',
+  product_sku: 'PARLE-100',
+  quantity: '30.000',
+  unit: 'piece',
+  conversion_factor: '1.000',
+  base_quantity: '30.000',
+  unit_cost_snapshot: '7.50',
+  transfer_value: '225.00',
+}
+
 const SAMPLE_TRANSFERS = [
   {
     id: 10,
     transfer_number: 'TRF/26-27/000001',
     effective_date: '2026-10-01',
-    product: 181,
-    product_name: "Chheda's Soya Snax",
-    product_sku: 'TEST-SKU-192',
     source_warehouse: 1,
     source_warehouse_name: 'Main Hub',
     source_warehouse_code: 'HUB',
     destination_warehouse: 2,
     destination_warehouse_name: 'Branch Store',
     destination_warehouse_code: 'BRANCH',
-    quantity: '2.000',
-    unit: 'master box',
-    conversion_factor: '192.000',
-    base_quantity: '384.000',
-    unit_cost_snapshot: '6.20',
-    transfer_value: '2380.80',
+    line_items: [LINE_192, LINE_PIECE],
+    line_count: 2,
+    total_base_quantity: '414.000',
+    transfer_value: '2605.80',
     reason: 'Stock Replenishment',
     note: '',
     created_by_username: 'admin',
     created_at: '2026-10-01T10:00:00Z',
   },
+  {
+    id: 11,
+    transfer_number: 'TRF/26-27/000002',
+    effective_date: '2026-10-02',
+    source_warehouse: 1,
+    source_warehouse_name: 'Main Hub',
+    source_warehouse_code: 'HUB',
+    destination_warehouse: 2,
+    destination_warehouse_name: 'Branch Store',
+    destination_warehouse_code: 'BRANCH',
+    line_items: [LINE_PIECE],
+    line_count: 1,
+    total_base_quantity: '30.000',
+    transfer_value: '225.00',
+    reason: 'Order Fulfillment',
+    note: '',
+    created_by_username: 'admin',
+    created_at: '2026-10-02T10:00:00Z',
+  },
 ]
+
+const BALANCES = {
+  181: [
+    { id: 10, product: 181, warehouse: 1, quantity_on_hand: '1000.000', average_cost: '6.20' },
+    { id: 11, product: 181, warehouse: 2, quantity_on_hand: '50.000', average_cost: '5.00' },
+  ],
+  182: [{ id: 12, product: 182, warehouse: 1, quantity_on_hand: '10.000', average_cost: '7.50' }],
+}
+
+function renderNewPage() {
+  return render(
+    <MemoryRouter initialEntries={['/inventory/transfers/new']}>
+      <Routes>
+        <Route path="/inventory/transfers/new" element={<NewWarehouseTransferPage />} />
+        <Route path="/inventory/transfers/:id" element={<div>Transfer Detail</div>} />
+      </Routes>
+    </MemoryRouter>
+  )
+}
+
+async function addProduct(user, query, name) {
+  await user.type(screen.getByLabelText(/Add product/i), query)
+  // The search is debounced (250 ms); allow headroom on a busy machine.
+  const option = await screen.findByRole(
+    'option',
+    { name: new RegExp(name.replace(/[()]/g, '.')) },
+    { timeout: 4000 }
+  )
+  await user.click(option)
+}
 
 describe('Warehouse Transfers Frontend Suite', () => {
   beforeEach(() => {
@@ -85,28 +155,13 @@ describe('Warehouse Transfers Frontend Suite', () => {
     })
     vi.spyOn(purchasesApi, 'fetchWarehouses').mockResolvedValue(SAMPLE_WAREHOUSES)
     vi.spyOn(transfersApi, 'fetchNextTransferNumber').mockResolvedValue('TRF/26-27/000001')
-    vi.spyOn(inventoryApi, 'fetchProductInventory').mockResolvedValue([
-      {
-        id: 10,
-        product: 181,
-        warehouse: 1,
-        quantity_on_hand: '1000.000',
-        average_cost: '6.20',
-      },
-      {
-        id: 11,
-        product: 181,
-        warehouse: 2,
-        quantity_on_hand: '50.000',
-        average_cost: '5.00',
-      },
-    ])
+    vi.spyOn(inventoryApi, 'fetchProductInventory').mockImplementation(async (id) => BALANCES[id] || [])
   })
 
   describe('WarehouseTransfersPage', () => {
-    it('renders list of transfers and handles filters', async () => {
+    it('renders list of transfers with a products summary per transfer', async () => {
       vi.spyOn(transfersApi, 'fetchTransfers').mockResolvedValue({
-        count: 1,
+        count: 2,
         next: null,
         previous: null,
         results: SAMPLE_TRANSFERS,
@@ -121,7 +176,12 @@ describe('Warehouse Transfers Frontend Suite', () => {
       await waitFor(() => {
         expect(screen.getByText('TRF/26-27/000001')).toBeInTheDocument()
       })
-      expect(screen.getByText("Chheda's Soya Snax")).toBeInTheDocument()
+      // Multi-product row: names and product count; single-product row: its name and SKU.
+      expect(screen.getByText("Chheda's Soya Snax, Parle-G 100g")).toBeInTheDocument()
+      expect(screen.getByText('2 products')).toBeInTheDocument()
+      expect(screen.getByText('414 pcs')).toBeInTheDocument()
+      expect(screen.getByText('Parle-G 100g')).toBeInTheDocument()
+      expect(screen.getByText('PARLE-100')).toBeInTheDocument()
       expect(screen.getByText('+ New Transfer')).toBeInTheDocument()
     })
 
@@ -170,108 +230,126 @@ describe('Warehouse Transfers Frontend Suite', () => {
       ).toBeInTheDocument()
     })
 
-    it('handles piece vs master box conversion and live calculations', async () => {
+    it('adds several product rows, converts master boxes, and submits all lines in one request', async () => {
       const user = userEvent.setup()
-      vi.spyOn(purchasesApi, 'searchPurchaseProducts').mockResolvedValue({
-        data: { results: [SAMPLE_PRODUCT_192] },
-      })
+      vi.spyOn(purchasesApi, 'searchPurchaseProducts').mockImplementation(async (q) => ({
+        data: { results: q.startsWith('Ch') ? [SAMPLE_PRODUCT_192] : [SAMPLE_PRODUCT_PIECE] },
+      }))
       const createSpy = vi.spyOn(transfersApi, 'createTransfer').mockResolvedValue({
         id: 10,
         transfer_number: 'TRF/26-27/000001',
       })
 
-      render(
-        <MemoryRouter initialEntries={['/inventory/transfers/new']}>
-          <Routes>
-            <Route path="/inventory/transfers/new" element={<NewWarehouseTransferPage />} />
-            <Route path="/inventory/transfers/:id" element={<div>Transfer Detail</div>} />
-          </Routes>
-        </MemoryRouter>
-      )
+      renderNewPage()
+      await waitFor(() => expect(screen.getByLabelText(/Source Warehouse/i)).toHaveValue('1'))
 
-      // Search and pick product
-      const searchInput = screen.getByLabelText(/Product to Transfer/i)
-      await user.type(searchInput, 'Chheda')
+      await addProduct(user, 'Chheda', "Chheda's Soya Snax")
+      await user.type(screen.getByLabelText("Quantity for Chheda's Soya Snax"), '2')
+      await user.selectOptions(screen.getByLabelText("Unit for Chheda's Soya Snax"), 'master box')
 
+      await addProduct(user, 'Parle', 'Parle-G 100g')
+      await user.type(screen.getByLabelText('Quantity for Parle-G 100g'), '4')
+
+      // Each row shows its own source-warehouse balance.
       await waitFor(() => {
-        expect(screen.getByText("Chheda's Soya Snax")).toBeInTheDocument()
+        expect(screen.getByTestId('source-stock-181')).toHaveTextContent('available in Main Hub')
       })
-      await user.click(screen.getByText("Chheda's Soya Snax"))
+      expect(screen.getByTestId('source-stock-181')).toHaveTextContent(/1,?000 pcs/)
+      expect(screen.getByTestId('source-stock-182')).toHaveTextContent('10 pcs available in Main Hub')
 
-      // Enter quantity 2 and choose Master Box
-      const qtyInput = screen.getByLabelText(/^Quantity \*/i)
-      await user.type(qtyInput, '2')
+      // 2 boxes x 192 = 384 pcs, plus 4 pcs; value 384 x 6.20 + 4 x 7.50
+      expect(screen.getByTestId('trf-total-pieces')).toHaveTextContent('388 pcs')
+      expect(screen.getByTestId('trf-total-value')).toHaveTextContent('₹2,410.80')
 
-      const unitSelect = screen.getByLabelText(/^Unit \*/i)
-      await user.selectOptions(unitSelect, 'master box')
-
-      // Check authoritative base quantity = 2 * 192 = 384 pcs
-      const baseQtyInput = screen.getByLabelText(/Total Base Quantity/i)
-      expect(baseQtyInput).toHaveValue('384 pcs')
-
-      // Click Execute Transfer
-      const submitBtn = screen.getByRole('button', { name: /Execute Transfer/i })
+      const submitBtn = screen.getByRole('button', { name: /Execute Transfer \(2 products\)/i })
       expect(submitBtn).toBeEnabled()
       await user.click(submitBtn)
 
       await waitFor(() => {
-        expect(createSpy).toHaveBeenCalledWith(
-          expect.objectContaining({
-            product: 181,
-            source_warehouse: 1,
-            destination_warehouse: 2,
-            quantity: '2',
-            unit: 'master box',
-            conversion_factor: '192',
-          }),
-          expect.objectContaining({
-            idempotencyKey: expect.stringMatching(/^trf-/),
-          })
-        )
+        expect(createSpy).toHaveBeenCalledTimes(1)
+      })
+      expect(createSpy).toHaveBeenCalledWith(
+        expect.objectContaining({
+          source_warehouse: 1,
+          destination_warehouse: 2,
+          line_items: [
+            { product: 181, quantity: '2', unit: 'master box', conversion_factor: '192' },
+            { product: 182, quantity: '4', unit: 'piece', conversion_factor: '1' },
+          ],
+        }),
+        expect.objectContaining({
+          idempotencyKey: expect.stringMatching(/^trf-/),
+        })
+      )
+      await waitFor(() => {
+        expect(screen.getByText('Transfer Detail')).toBeInTheDocument()
       })
     })
 
-    it('disables submit if quantity exceeds source available stock', async () => {
+    it('adding the same product again bumps its row instead of duplicating it, and rows can be removed', async () => {
       const user = userEvent.setup()
       vi.spyOn(purchasesApi, 'searchPurchaseProducts').mockResolvedValue({
         data: { results: [SAMPLE_PRODUCT_PIECE] },
       })
-      vi.spyOn(inventoryApi, 'fetchProductInventory').mockResolvedValue([
-        {
-          id: 10,
-          product: 182,
-          warehouse: 1,
-          quantity_on_hand: '10.000',
-          average_cost: '7.50',
-        },
-      ])
 
-      render(
-        <MemoryRouter>
-          <NewWarehouseTransferPage />
-        </MemoryRouter>
-      )
+      renderNewPage()
 
-      const searchInput = screen.getByLabelText(/Product to Transfer/i)
-      await user.type(searchInput, 'Parle')
+      await addProduct(user, 'Parle', 'Parle-G 100g')
+      await user.type(screen.getByLabelText('Quantity for Parle-G 100g'), '3')
+      await addProduct(user, 'Parle', 'Parle-G 100g')
 
-      await waitFor(() => {
-        expect(screen.getByText('Parle-G 100g')).toBeInTheDocument()
-      })
-      await user.click(screen.getByText('Parle-G 100g'))
+      expect(screen.getAllByLabelText('Quantity for Parle-G 100g')).toHaveLength(1)
+      expect(screen.getByLabelText('Quantity for Parle-G 100g')).toHaveValue(4)
 
-      const qtyInput = screen.getByLabelText(/^Quantity \*/i)
-      await user.type(qtyInput, '15')
-
-      await waitFor(() => {
-        expect(screen.getByText(/Requested quantity \(15 pcs\) exceeds source available stock \(10 pcs\)/i)).toBeInTheDocument()
-      })
+      await user.click(screen.getByRole('button', { name: 'Remove Parle-G 100g' }))
+      expect(screen.queryByLabelText('Quantity for Parle-G 100g')).not.toBeInTheDocument()
       expect(screen.getByRole('button', { name: /Execute Transfer/i })).toBeDisabled()
+    })
+
+    it('flags the short product row and blocks submit', async () => {
+      const user = userEvent.setup()
+      vi.spyOn(purchasesApi, 'searchPurchaseProducts').mockResolvedValue({
+        data: { results: [SAMPLE_PRODUCT_PIECE] },
+      })
+
+      renderNewPage()
+      await waitFor(() => expect(screen.getByLabelText(/Source Warehouse/i)).toHaveValue('1'))
+
+      await addProduct(user, 'Parle', 'Parle-G 100g')
+      await user.type(screen.getByLabelText('Quantity for Parle-G 100g'), '15')
+
+      await waitFor(() => {
+        expect(screen.getByText(/Not enough stock: 15 pcs requested, only 10 pcs available/i)).toBeInTheDocument()
+      })
+      expect(screen.getByText(/Not enough stock in Main Hub for Parle-G 100g/i)).toBeInTheDocument()
+      expect(screen.getByRole('button', { name: /Execute Transfer/i })).toBeDisabled()
+    })
+
+    it('shows the server error when the transfer is rejected', async () => {
+      const user = userEvent.setup()
+      vi.spyOn(purchasesApi, 'searchPurchaseProducts').mockResolvedValue({
+        data: { results: [SAMPLE_PRODUCT_PIECE] },
+      })
+      const message = 'Not enough stock for Parle-G 100g in Main Hub — only 10 pieces available, 12 pieces requested.'
+      vi.spyOn(transfersApi, 'createTransfer').mockRejectedValue({
+        response: { status: 400, data: { line_items: [message] } },
+      })
+
+      renderNewPage()
+      await waitFor(() => expect(screen.getByLabelText(/Source Warehouse/i)).toHaveValue('1'))
+
+      await addProduct(user, 'Parle', 'Parle-G 100g')
+      await user.type(screen.getByLabelText('Quantity for Parle-G 100g'), '5')
+      await user.click(screen.getByRole('button', { name: /Execute Transfer/i }))
+
+      await waitFor(() => {
+        expect(screen.getAllByText(message).length).toBeGreaterThan(0)
+      })
     })
   })
 
   describe('WarehouseTransferDetailPage', () => {
-    it('renders transfer details, route, and accounting movements', async () => {
+    it('renders the header, every product line, and accounting movements', async () => {
       vi.spyOn(transfersApi, 'fetchTransfer').mockResolvedValue(SAMPLE_TRANSFERS[0])
 
       render(
@@ -288,7 +366,15 @@ describe('Warehouse Transfers Frontend Suite', () => {
 
       expect(screen.getByText('Main Hub (HUB)')).toBeInTheDocument()
       expect(screen.getByText('Branch Store (BRANCH)')).toBeInTheDocument()
+      // Every line is listed with its own quantities and value.
+      expect(screen.getByText("Chheda's Soya Snax")).toBeInTheDocument()
+      expect(screen.getByText('Parle-G 100g')).toBeInTheDocument()
       expect(screen.getByText('384 pcs')).toBeInTheDocument()
+      expect(screen.getByText('30 pcs')).toBeInTheDocument()
+      expect(screen.getByText('₹2,380.80')).toBeInTheDocument()
+      expect(screen.getByText('₹225.00')).toBeInTheDocument()
+      expect(screen.getByText('2 products moved')).toBeInTheDocument()
+      expect(screen.getAllByText('414 pcs').length).toBeGreaterThan(0)
       expect(screen.getByText('Append-Only Record:')).toBeInTheDocument()
       expect(screen.getByText(/WAREHOUSE_TRANSFER_OUT/i)).toBeInTheDocument()
       expect(screen.getByText(/WAREHOUSE_TRANSFER_IN/i)).toBeInTheDocument()

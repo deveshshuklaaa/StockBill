@@ -292,8 +292,9 @@ class SupplierReturnLedgerTests(SupplierLedgerTestBase):
         self.assertEqual(supplier_balance(self.supplier), Decimal("80.00"))
         # Hold the piece in Damaged, as a damaged credit note would.
         post_warehouse_transfer(
-            product=self.product, source_warehouse=get_default_warehouse(), destination_warehouse=get_damaged_warehouse(),
-            quantity=Decimal("1"), unit="piece", reason="Damaged", effective_date=date.today(), created_by=self.admin,
+            source_warehouse=get_default_warehouse(), destination_warehouse=get_damaged_warehouse(),
+            line_items=[{"product": self.product, "quantity": Decimal("1"), "unit": "piece"}],
+            reason="Damaged", effective_date=date.today(), created_by=self.admin,
         )
         supplier_return = return_to_supplier(supplier=self.supplier, product=self.product, quantity="1", created_by=self.admin)
         self.assertEqual(supplier_return.value, Decimal("80.00"))

@@ -43,6 +43,9 @@ export default function WarehouseTransferDetailPage() {
     )
   }
 
+  const lines = transfer.line_items || []
+  const totalPieces = lines.reduce((sum, line) => sum + Number(line.base_quantity || 0), 0)
+
   return (
     <section className="page-section">
       <header className="page-header">
@@ -128,37 +131,15 @@ export default function WarehouseTransferDetailPage() {
           }}
         >
           <div>
-            <span style={{ fontSize: '0.85em', color: '#666', display: 'block' }}>Product</span>
-            <strong>{transfer.product_name}</strong>
-            {transfer.product_sku && (
-              <span style={{ fontSize: '0.85em', color: '#888', display: 'block' }}>
-                SKU: {transfer.product_sku}
-              </span>
-            )}
+            <span style={{ fontSize: '0.85em', color: '#666', display: 'block' }}>Products</span>
+            <strong>{lines.length}</strong>
           </div>
 
           <div>
-            <span style={{ fontSize: '0.85em', color: '#666', display: 'block' }}>Entered Quantity</span>
-            <strong>
-              {Number(transfer.quantity).toLocaleString()} {transfer.unit}
-            </strong>
-            {Number(transfer.conversion_factor) > 1 && (
-              <span style={{ fontSize: '0.85em', color: '#888', display: 'block' }}>
-                Pack size: {transfer.conversion_factor} pcs / {transfer.unit}
-              </span>
-            )}
-          </div>
-
-          <div>
-            <span style={{ fontSize: '0.85em', color: '#666', display: 'block' }}>Authoritative Base Quantity</span>
+            <span style={{ fontSize: '0.85em', color: '#666', display: 'block' }}>Total Base Quantity</span>
             <strong style={{ color: '#1e382b', fontSize: '1.1em' }}>
-              {formatQuantityWithUnit(transfer.base_quantity, 'piece')}
+              {formatQuantityWithUnit(totalPieces, 'piece')}
             </strong>
-          </div>
-
-          <div>
-            <span style={{ fontSize: '0.85em', color: '#666', display: 'block' }}>Transfer Cost / Piece (Snapshot)</span>
-            <strong>{money(transfer.unit_cost_snapshot)}</strong>
           </div>
 
           <div>
@@ -183,35 +164,93 @@ export default function WarehouseTransferDetailPage() {
         </div>
       </div>
 
+      <div className="table-frame" style={{ marginBottom: '1.5rem' }}>
+        <div className="table-meta">
+          <span>
+            {lines.length} product{lines.length === 1 ? '' : 's'} moved
+          </span>
+        </div>
+        <div className="table-scroll">
+          <table aria-label="Transferred products">
+            <thead>
+              <tr>
+                <th>#</th>
+                <th>Product</th>
+                <th style={{ textAlign: 'right' }}>Entered Qty</th>
+                <th style={{ textAlign: 'right' }}>Base Qty</th>
+                <th style={{ textAlign: 'right' }}>Cost / Pc (Snapshot)</th>
+                <th style={{ textAlign: 'right' }}>Value</th>
+              </tr>
+            </thead>
+            <tbody>
+              {lines.map((line, index) => (
+                <tr key={line.id}>
+                  <td>{String(index + 1).padStart(2, '0')}</td>
+                  <td>
+                    <strong>{line.product_name}</strong>
+                    {line.product_sku && (
+                      <span style={{ display: 'block', fontSize: '11px', color: '#667d70' }}>
+                        SKU: {line.product_sku}
+                      </span>
+                    )}
+                  </td>
+                  <td style={{ textAlign: 'right' }}>
+                    {Number(line.quantity).toLocaleString()} {line.unit}
+                    {Number(line.conversion_factor) > 1 && (
+                      <span style={{ display: 'block', fontSize: '11px', color: '#667d70' }}>
+                        {Number(line.conversion_factor)} pcs / {line.unit}
+                      </span>
+                    )}
+                  </td>
+                  <td style={{ textAlign: 'right', fontWeight: 600 }}>
+                    {formatQuantityWithUnit(line.base_quantity, 'piece')}
+                  </td>
+                  <td style={{ textAlign: 'right' }}>{money(line.unit_cost_snapshot)}</td>
+                  <td style={{ textAlign: 'right', fontWeight: 600 }}>{money(line.transfer_value)}</td>
+                </tr>
+              ))}
+            </tbody>
+            <tfoot>
+              <tr>
+                <td colSpan={3} style={{ fontWeight: 600 }}>Total</td>
+                <td style={{ textAlign: 'right', fontWeight: 700 }}>{formatQuantityWithUnit(totalPieces, 'piece')}</td>
+                <td />
+                <td style={{ textAlign: 'right', fontWeight: 700 }}>{money(transfer.transfer_value)}</td>
+              </tr>
+            </tfoot>
+          </table>
+        </div>
+      </div>
+
       {/* Stock movement breakdown card */}
       <div className="table-frame" style={{ padding: '1.5rem' }}>
         <h2 style={{ fontSize: '1.15em', margin: '0 0 1rem 0' }}>Inventory Accounting Movements</h2>
         <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(250px, 1fr))', gap: '16px' }}>
           <div style={{ padding: '12px', background: '#fef3f2', border: '1px solid #fee4e2', borderRadius: '6px' }}>
-            <span style={{ fontSize: '12px', color: '#b42318', fontWeight: 600 }}>SOURCE LEDGER MOVEMENT</span>
+            <span style={{ fontSize: '12px', color: '#b42318', fontWeight: 600 }}>SOURCE LEDGER MOVEMENTS</span>
             <div style={{ fontSize: '16px', fontWeight: 700, color: '#912018', marginTop: '4px' }}>
-              - {formatQuantityWithUnit(transfer.base_quantity, 'piece')}
+              - {formatQuantityWithUnit(totalPieces, 'piece')}
             </div>
             <div style={{ fontSize: '12px', color: '#555', marginTop: '4px' }}>
               Warehouse: {transfer.source_warehouse_name}
               <br />
-              Movement Type: <code>WAREHOUSE_TRANSFER_OUT</code>
+              Movement Type: <code>WAREHOUSE_TRANSFER_OUT</code> × {lines.length}
               <br />
               WAC Impact: Unchanged
             </div>
           </div>
 
           <div style={{ padding: '12px', background: '#ecfdf3', border: '1px solid #d1fadf', borderRadius: '6px' }}>
-            <span style={{ fontSize: '12px', color: '#027a48', fontWeight: 600 }}>DESTINATION LEDGER MOVEMENT</span>
+            <span style={{ fontSize: '12px', color: '#027a48', fontWeight: 600 }}>DESTINATION LEDGER MOVEMENTS</span>
             <div style={{ fontSize: '16px', fontWeight: 700, color: '#027a48', marginTop: '4px' }}>
-              + {formatQuantityWithUnit(transfer.base_quantity, 'piece')}
+              + {formatQuantityWithUnit(totalPieces, 'piece')}
             </div>
             <div style={{ fontSize: '12px', color: '#555', marginTop: '4px' }}>
               Warehouse: {transfer.destination_warehouse_name}
               <br />
-              Movement Type: <code>WAREHOUSE_TRANSFER_IN</code>
+              Movement Type: <code>WAREHOUSE_TRANSFER_IN</code> × {lines.length}
               <br />
-              WAC Impact: Weighted average recalculated
+              WAC Impact: Weighted average recalculated per product
             </div>
           </div>
 

@@ -34,6 +34,7 @@ from .models import (
     Warehouse,
     WarehouseTransfer,
     WarehouseTransferIdempotencyKey,
+    WarehouseTransferLineItem,
 )
 from .permissions import IsAdminOrReadOnly
 from .purchase_services import cancel_purchase, delete_purchase, post_purchase
@@ -1444,8 +1445,9 @@ class WarehouseTransferListCreateView(generics.ListCreateAPIView):
     def get_queryset(self):
         queryset = (
             WarehouseTransfer.objects.select_related(
-                "product", "source_warehouse", "destination_warehouse", "created_by"
+                "source_warehouse", "destination_warehouse", "created_by"
             )
+            .prefetch_related("line_items__product")
             .all()
             .order_by("-created_at")
         )
@@ -1455,7 +1457,10 @@ class WarehouseTransferListCreateView(generics.ListCreateAPIView):
         if product:
             if not product.isdigit():
                 raise ValidationError({"product": ["Product must be a numeric id."]})
-            queryset = queryset.filter(product_id=int(product))
+            # A transfer matches when any of its lines moves this product.
+            queryset = queryset.filter(
+                pk__in=WarehouseTransferLineItem.objects.filter(product_id=int(product)).values("transfer_id")
+            )
 
         source_wh = (params.get("source_warehouse") or "").strip()
         if source_wh:
@@ -1495,10 +1500,12 @@ class WarehouseTransferListCreateView(generics.ListCreateAPIView):
 
         search = (params.get("search") or "").strip()
         if search:
+            line_match = WarehouseTransferLineItem.objects.filter(
+                Q(product__name__icontains=search) | Q(product__sku__icontains=search)
+            ).values("transfer_id")
             queryset = queryset.filter(
                 Q(transfer_number__icontains=search)
-                | Q(product__name__icontains=search)
-                | Q(product__sku__icontains=search)
+                | Q(pk__in=line_match)
                 | Q(source_warehouse__name__icontains=search)
                 | Q(destination_warehouse__name__icontains=search)
                 | Q(reason__icontains=search)
@@ -1514,7 +1521,6 @@ class WarehouseTransferListCreateView(generics.ListCreateAPIView):
             existing = (
                 WarehouseTransferIdempotencyKey.objects.select_related(
                     "transfer",
-                    "transfer__product",
                     "transfer__source_warehouse",
                     "transfer__destination_warehouse",
                     "transfer__created_by",
@@ -1550,7 +1556,6 @@ class WarehouseTransferListCreateView(generics.ListCreateAPIView):
             existing = (
                 WarehouseTransferIdempotencyKey.objects.select_related(
                     "transfer",
-                    "transfer__product",
                     "transfer__source_warehouse",
                     "transfer__destination_warehouse",
                     "transfer__created_by",
@@ -1575,9 +1580,13 @@ class WarehouseTransferDetailView(generics.RetrieveAPIView):
     """Retrieve a single warehouse transfer (read-only, immutable)."""
 
     permission_classes = [permissions.IsAuthenticated]
-    queryset = WarehouseTransfer.objects.select_related(
-        "product", "source_warehouse", "destination_warehouse", "created_by"
-    ).all()
+    queryset = (
+        WarehouseTransfer.objects.select_related(
+            "source_warehouse", "destination_warehouse", "created_by"
+        )
+        .prefetch_related("line_items__product")
+        .all()
+    )
     serializer_class = WarehouseTransferSerializer
 
 

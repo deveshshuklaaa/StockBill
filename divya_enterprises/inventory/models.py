@@ -1011,10 +1011,11 @@ class OpeningStockIdempotencyKey(models.Model):
 
 
 class WarehouseTransfer(models.Model):
-    """Inter-warehouse atomic stock transfer.
+    """Inter-warehouse atomic stock transfer (header).
 
-    Transfers stock between two active warehouses without changing the business's total inventory.
-    Records are append-only and strictly immutable once created.
+    Moves one or more products (WarehouseTransferLineItem rows) between two
+    active warehouses without changing the business's total inventory.
+    Header and lines are append-only and strictly immutable once created.
     """
 
     UNIT_PIECE = "piece"
@@ -1039,33 +1040,13 @@ class WarehouseTransfer(models.Model):
     ]
 
     transfer_number = models.CharField(max_length=50, unique=True)
-    product = models.ForeignKey(
-        Product, on_delete=models.PROTECT, related_name="transfers"
-    )
     source_warehouse = models.ForeignKey(
         Warehouse, on_delete=models.PROTECT, related_name="transfers_out"
     )
     destination_warehouse = models.ForeignKey(
         Warehouse, on_delete=models.PROTECT, related_name="transfers_in"
     )
-    quantity = models.DecimalField(
-        max_digits=12, decimal_places=3, validators=[MinValueValidator(Decimal("0.001"))]
-    )
-    unit = models.CharField(max_length=50, choices=UNIT_CHOICES, default=UNIT_PIECE)
-    conversion_factor = models.DecimalField(
-        max_digits=12,
-        decimal_places=3,
-        default=1,
-        validators=[MinValueValidator(Decimal("0.001"))],
-    )
-    base_quantity = models.DecimalField(
-        max_digits=12,
-        decimal_places=3,
-        validators=[MinValueValidator(Decimal("0.001"))],
-    )
-    unit_cost_snapshot = models.DecimalField(
-        max_digits=12, decimal_places=2, validators=[MinValueValidator(Decimal("0.00"))]
-    )
+    # Sum of the line values; the products themselves live on line_items.
     transfer_value = models.DecimalField(
         max_digits=14, decimal_places=2, validators=[MinValueValidator(Decimal("0.00"))]
     )
@@ -1091,14 +1072,12 @@ class WarehouseTransfer(models.Model):
             )
         ]
         indexes = [
-            models.Index(fields=["product", "source_warehouse", "-effective_date"]),
-            models.Index(fields=["product", "destination_warehouse", "-effective_date"]),
             models.Index(fields=["-effective_date"]),
             models.Index(fields=["-created_at"]),
         ]
 
     def __str__(self):
-        return f"{self.transfer_number}: {self.product.name} ({self.base_quantity} pcs) {self.source_warehouse.code} -> {self.destination_warehouse.code}"
+        return f"{self.transfer_number}: {self.source_warehouse.code} -> {self.destination_warehouse.code}"
 
     def save(self, *args, **kwargs):
         if self.pk is not None:
@@ -1109,6 +1088,64 @@ class WarehouseTransfer(models.Model):
 
     def delete(self, *args, **kwargs):
         raise ValueError("Warehouse transfers cannot be deleted.")
+
+
+class WarehouseTransferLineItem(models.Model):
+    """One product moved by a WarehouseTransfer. Append-only, like its header."""
+
+    transfer = models.ForeignKey(
+        WarehouseTransfer, on_delete=models.PROTECT, related_name="line_items"
+    )
+    product = models.ForeignKey(
+        Product, on_delete=models.PROTECT, related_name="transfer_line_items"
+    )
+    quantity = models.DecimalField(
+        max_digits=12, decimal_places=3, validators=[MinValueValidator(Decimal("0.001"))]
+    )
+    unit = models.CharField(
+        max_length=50,
+        choices=WarehouseTransfer.UNIT_CHOICES,
+        default=WarehouseTransfer.UNIT_PIECE,
+    )
+    conversion_factor = models.DecimalField(
+        max_digits=12,
+        decimal_places=3,
+        default=1,
+        validators=[MinValueValidator(Decimal("0.001"))],
+    )
+    base_quantity = models.DecimalField(
+        max_digits=12,
+        decimal_places=3,
+        validators=[MinValueValidator(Decimal("0.001"))],
+    )
+    unit_cost_snapshot = models.DecimalField(
+        max_digits=12, decimal_places=2, validators=[MinValueValidator(Decimal("0.00"))]
+    )
+    transfer_value = models.DecimalField(
+        max_digits=14, decimal_places=2, validators=[MinValueValidator(Decimal("0.00"))]
+    )
+
+    class Meta:
+        ordering = ["id"]
+        constraints = [
+            models.UniqueConstraint(
+                fields=["transfer", "product"], name="unique_transfer_line_product"
+            )
+        ]
+        indexes = [models.Index(fields=["product", "transfer"])]
+
+    def __str__(self):
+        return f"{self.transfer.transfer_number}: {self.product.name} ({self.base_quantity} pcs)"
+
+    def save(self, *args, **kwargs):
+        if self.pk is not None:
+            raise ValueError(
+                "Warehouse transfer lines are append-only historical records and cannot be edited."
+            )
+        return super().save(*args, **kwargs)
+
+    def delete(self, *args, **kwargs):
+        raise ValueError("Warehouse transfer lines cannot be deleted.")
 
 
 class WarehouseTransferNumberCounter(models.Model):
