@@ -30,7 +30,7 @@ function ProductsSummary({ lines }) {
         {shown || '—'}
         {more > 0 ? ` +${more} more` : ''}
       </strong>
-      <span style={{ display: 'block', fontSize: '11px', color: '#667d70' }}>
+      <span className="field-help">
         {lines.length === 1
           ? lines[0].product_sku || '1 product'
           : `${lines.length} products`}
@@ -121,15 +121,15 @@ export default function WarehouseTransfersPage() {
     <section className="page-section">
       <header className="page-header">
         <div>
-          <p className="eyebrow">Inventory Operations</p>
-          <h1>Warehouse Transfers</h1>
+          <p className="eyebrow">Inventory / warehouse transfers</p>
+          <h1>Warehouse transfers</h1>
           <p className="page-subtitle">
-            Inter-warehouse atomic stock transfers with preserved total valuation.
+            Stock moved between warehouses at average cost. Company stock and value stay the same.
           </p>
         </div>
         {isAdmin && (
           <Link className="primary-button" to="/inventory/transfers/new">
-            + New Transfer
+            New transfer
           </Link>
         )}
       </header>
@@ -137,79 +137,80 @@ export default function WarehouseTransfersPage() {
       <StatusMessage>{error}</StatusMessage>
 
       <div className="table-frame">
-        <div className="table-meta transfers-table-meta">
-          <span>
-            {busy ? 'Loading transfers...' : `${total} transfer${total === 1 ? '' : 's'}`}
-          </span>
-          <div className="transfers-filter-row">
-            <input
-              type="text"
-              placeholder="Search transfer #, product, warehouse..."
-              value={searchInput}
-              onChange={(e) => setSearchInput(e.target.value)}
-              aria-label="Search transfers"
-              className="transfer-filter-search"
-            />
-            <select
-              value={warehouseFilter}
-              onChange={(e) => {
-                setWarehouseFilter(e.target.value)
-                setPage(1)
-              }}
-              aria-label="Filter by warehouse"
-              className="transfer-filter-select"
-            >
-              <option value="">All Warehouses</option>
-              {warehouses.map((wh) => (
-                <option key={wh.id} value={wh.id}>
-                  {wh.name} ({wh.code})
-                </option>
-              ))}
-            </select>
-            <select
-              value={reasonFilter}
-              onChange={(e) => {
-                setReasonFilter(e.target.value)
-                setPage(1)
-              }}
-              aria-label="Filter by reason"
-              className="transfer-filter-select"
-            >
-              <option value="">All Reasons</option>
-              {REASONS_ALL.map((r) => (
-                <option key={r} value={r}>
-                  {r}
-                </option>
-              ))}
-            </select>
-            <input
-              type="date"
-              title="From date"
-              aria-label="From date"
-              value={fromDate}
-              onChange={(e) => {
-                setFromDate(e.target.value)
-                setPage(1)
-              }}
-              className="transfer-filter-date"
-            />
-            <input
-              type="date"
-              title="To date"
-              aria-label="To date"
-              value={toDate}
-              onChange={(e) => {
-                setToDate(e.target.value)
-                setPage(1)
-              }}
-              className="transfer-filter-date"
-            />
-            {(warehouseFilter || reasonFilter || fromDate || toDate || search) && (
-              <button
-                type="button"
-                className="reset-button"
-                onClick={handleResetFilters}
+        <div className="table-meta">
+          <span>{busy ? 'Loading transfers...' : `${total} transfer${total === 1 ? '' : 's'}`}</span>
+          <div className="filter-row report-filters">
+            <label className="filter-field">
+              Search
+              <input
+                value={searchInput}
+                onChange={(e) => setSearchInput(e.target.value)}
+                placeholder="TRF no, product, warehouse"
+                aria-label="Search transfers"
+              />
+            </label>
+            <label className="filter-field">
+              Warehouse
+              <select
+                value={warehouseFilter}
+                onChange={(e) => {
+                  setWarehouseFilter(e.target.value)
+                  setPage(1)
+                }}
+                aria-label="Filter by warehouse"
               >
+                <option value="">All</option>
+                {warehouses.map((wh) => (
+                  <option key={wh.id} value={wh.id}>
+                    {wh.name}
+                  </option>
+                ))}
+              </select>
+            </label>
+            <label className="filter-field">
+              Reason
+              <select
+                value={reasonFilter}
+                onChange={(e) => {
+                  setReasonFilter(e.target.value)
+                  setPage(1)
+                }}
+                aria-label="Filter by reason"
+              >
+                <option value="">All</option>
+                {REASONS_ALL.map((r) => (
+                  <option key={r} value={r}>
+                    {r}
+                  </option>
+                ))}
+              </select>
+            </label>
+            <label className="filter-field">
+              From
+              <input
+                type="date"
+                aria-label="From date"
+                value={fromDate}
+                onChange={(e) => {
+                  setFromDate(e.target.value)
+                  setPage(1)
+                }}
+              />
+            </label>
+            <label className="filter-field">
+              To
+              <input
+                type="date"
+                aria-label="To date"
+                value={toDate}
+                onChange={(e) => {
+                  setToDate(e.target.value)
+                  setPage(1)
+                }}
+              />
+            </label>
+            {(warehouseFilter || reasonFilter || fromDate || toDate || search) && (
+              <button type="button" className="text-button" onClick={handleResetFilters}>
                 Reset
               </button>
             )}
@@ -220,62 +221,44 @@ export default function WarehouseTransfersPage() {
           <div className="empty-state">Loading warehouse transfers...</div>
         ) : transfers.length === 0 ? (
           <div className="empty-state">
-            <p>No warehouse transfers found.</p>
-            {isAdmin && (
-              <Link className="primary-button" to="/inventory/transfers/new" style={{ marginTop: '8px' }}>
-                Create First Transfer
-              </Link>
-            )}
+            {warehouseFilter || reasonFilter || fromDate || toDate || search
+              ? 'No transfers match your filters.'
+              : 'No warehouse transfers yet. Move stock between warehouses with a new transfer.'}
           </div>
         ) : (
           <div className="table-scroll">
             <table>
               <thead>
                 <tr>
-                  <th>Transfer #</th>
+                  <th>Transfer</th>
                   <th>Date</th>
                   <th>Products</th>
-                  <th>Source</th>
-                  <th>Destination</th>
-                  <th style={{ textAlign: 'right' }}>Total Pieces</th>
-                  <th style={{ textAlign: 'right' }}>Transfer Value</th>
+                  <th>From</th>
+                  <th>To</th>
+                  <th>Pieces</th>
+                  <th>Value</th>
                   <th>Reason</th>
                 </tr>
               </thead>
               <tbody>
                 {transfers.map((item) => (
                   <tr key={item.id}>
-                    <td>
-                      <Link
-                        to={`/inventory/transfers/${item.id}`}
-                        style={{ fontWeight: 600, color: '#1e382b' }}
-                      >
-                        {item.transfer_number}
+                    <td className="nowrap">
+                      <Link className="text-button" to={`/inventory/transfers/${item.id}`}>
+                        <strong>{item.transfer_number}</strong>
                       </Link>
                     </td>
-                    <td>{item.effective_date}</td>
+                    <td className="nowrap">{item.effective_date}</td>
                     <td>
                       <ProductsSummary lines={item.line_items || []} />
                     </td>
-                    <td>
-                      <span className="type-chip" style={{ background: '#fef3f2', color: '#b42318' }}>
-                        {item.source_warehouse_code || item.source_warehouse_name}
-                      </span>
+                    <td className="nowrap">{item.source_warehouse_name}</td>
+                    <td className="nowrap">{item.destination_warehouse_name}</td>
+                    <td className="nowrap">{formatQuantityWithUnit(item.total_base_quantity, 'piece')}</td>
+                    <td className="nowrap">
+                      <strong>{money(item.transfer_value)}</strong>
                     </td>
-                    <td>
-                      <span className="type-chip" style={{ background: '#ecfdf3', color: '#027a48' }}>
-                        {item.destination_warehouse_code || item.destination_warehouse_name}
-                      </span>
-                    </td>
-                    <td style={{ textAlign: 'right', fontWeight: 600 }}>
-                      {formatQuantityWithUnit(item.total_base_quantity, 'piece')}
-                    </td>
-                    <td style={{ textAlign: 'right', fontWeight: 600 }}>
-                      {money(item.transfer_value)}
-                    </td>
-                    <td>
-                      <span style={{ fontSize: '12px' }}>{item.reason}</span>
-                    </td>
+                    <td>{item.reason}</td>
                   </tr>
                 ))}
               </tbody>
@@ -284,27 +267,26 @@ export default function WarehouseTransfersPage() {
         )}
 
         <div className="table-meta pager" role="navigation" aria-label="Transfer pagination">
+          <button
+            type="button"
+            className="pager-button"
+            disabled={!hasPrevious || busy}
+            onClick={() => setPage((p) => Math.max(1, p - 1))}
+          >
+            ← Previous
+          </button>
           <span>
             Page {page} of {totalPages}
+            {total > 0 ? ` · ${total} transfer${total === 1 ? '' : 's'}` : ''}
           </span>
-          <div style={{ display: 'flex', gap: '8px' }}>
-            <button
-              type="button"
-              className="pager-button"
-              disabled={!hasPrevious || busy}
-              onClick={() => setPage((p) => Math.max(1, p - 1))}
-            >
-              Previous
-            </button>
-            <button
-              type="button"
-              className="pager-button"
-              disabled={!hasNext || busy}
-              onClick={() => setPage((p) => p + 1)}
-            >
-              Next
-            </button>
-          </div>
+          <button
+            type="button"
+            className="pager-button"
+            disabled={!hasNext || busy}
+            onClick={() => setPage((p) => p + 1)}
+          >
+            Next →
+          </button>
         </div>
       </div>
     </section>

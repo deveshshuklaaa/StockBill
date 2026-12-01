@@ -182,10 +182,10 @@ describe('Warehouse Transfers Frontend Suite', () => {
       expect(screen.getByText('414 pcs')).toBeInTheDocument()
       expect(screen.getByText('Parle-G 100g')).toBeInTheDocument()
       expect(screen.getByText('PARLE-100')).toBeInTheDocument()
-      expect(screen.getByText('+ New Transfer')).toBeInTheDocument()
+      expect(screen.getByText('New transfer')).toBeInTheDocument()
     })
 
-    it('hides "+ New Transfer" button for staff users', async () => {
+    it('hides the New transfer button for staff users', async () => {
       useAuth.mockReturnValue({
         user: { id: 2, username: 'staff1', role: 'staff' },
         token: 'tok',
@@ -203,7 +203,7 @@ describe('Warehouse Transfers Frontend Suite', () => {
       )
 
       await waitFor(() => {
-        expect(screen.queryByText('+ New Transfer')).not.toBeInTheDocument()
+        expect(screen.queryByText('New transfer')).not.toBeInTheDocument()
       })
     })
   })
@@ -349,7 +349,7 @@ describe('Warehouse Transfers Frontend Suite', () => {
   })
 
   describe('WarehouseTransferDetailPage', () => {
-    it('renders the header, every product line, and accounting movements', async () => {
+    it('renders the route, every product line, totals and ledger note', async () => {
       vi.spyOn(transfersApi, 'fetchTransfer').mockResolvedValue(SAMPLE_TRANSFERS[0])
 
       render(
@@ -364,18 +364,20 @@ describe('Warehouse Transfers Frontend Suite', () => {
         expect(screen.getByText('TRF/26-27/000001')).toBeInTheDocument()
       })
 
-      expect(screen.getByText('Main Hub (HUB)')).toBeInTheDocument()
-      expect(screen.getByText('Branch Store (BRANCH)')).toBeInTheDocument()
+      // Route and the purchase-style detail sheet.
+      expect(screen.getByText('Main Hub')).toBeInTheDocument()
+      expect(screen.getByText('Branch Store')).toBeInTheDocument()
+      expect(screen.getByText('Completed')).toBeInTheDocument()
       // Every line is listed with its own quantities and value.
       expect(screen.getByText("Chheda's Soya Snax")).toBeInTheDocument()
       expect(screen.getByText('Parle-G 100g')).toBeInTheDocument()
+      expect(screen.getByText('2 M.Box (×192)')).toBeInTheDocument()
       expect(screen.getByText('384 pcs')).toBeInTheDocument()
-      expect(screen.getByText('30 pcs')).toBeInTheDocument()
       expect(screen.getByText('₹2,380.80')).toBeInTheDocument()
       expect(screen.getByText('₹225.00')).toBeInTheDocument()
-      expect(screen.getByText('2 products moved')).toBeInTheDocument()
-      expect(screen.getAllByText('414 pcs').length).toBeGreaterThan(0)
-      expect(screen.getByText('Append-Only Record:')).toBeInTheDocument()
+      expect(screen.getByText('2 products · 414 pcs')).toBeInTheDocument()
+      expect(screen.getByText('₹2,605.80')).toBeInTheDocument()
+      expect(screen.getByText(/append-only/i)).toBeInTheDocument()
       expect(screen.getByText(/WAREHOUSE_TRANSFER_OUT/i)).toBeInTheDocument()
       expect(screen.getByText(/WAREHOUSE_TRANSFER_IN/i)).toBeInTheDocument()
     })

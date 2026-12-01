@@ -69,6 +69,7 @@
 .variant-line { color: #4f6c5b !important; font: 500 11px 'IBM Plex Mono', monospace !important; }
 .suggestion-list .variant-line { margin-top: 3px; }
 .line-product .variant-line { margin-top: 2px; margin-bottom: 2px; }
+.nowrap { white-space: nowrap; }
 .address-cell { max-width: 220px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .metric-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(200px, 1fr)); gap: 14px; padding: 18px; }.metric-card { background: var(--mint); border: 1px solid #cfe0d2; padding: 16px 18px; text-decoration: none; color: inherit; display: block; }.metric-card.linked { cursor: pointer; }.metric-card.linked:hover { border-color: var(--green); }.metric-label { color: #5c7a66; font: 500 10px 'IBM Plex Mono', monospace; text-transform: uppercase; letter-spacing: .1em; }.metric-value { color: #1e4933; font: 500 22px 'IBM Plex Mono', monospace; margin-top: 8px; }.metric-hint { color: #7d8981; font-size: 11px; margin-top: 6px; }.metric-card.cancelled-metric { background: #f6f2ee; border-color: #e4d9d0; }.metric-card.cancelled-metric .metric-value { color: #883e36; }.dashboard-columns { display: grid; grid-template-columns: repeat(auto-fit, minmax(320px, 1fr)); gap: 18px; margin-top: 4px; }.report-filters { flex-wrap: wrap; gap: 10px; }
 
@@ -439,6 +440,105 @@
   }
 }
 
+/* New Warehouse Transfer line items: same look as invoice/purchase lines */
+.invoice-line.new-transfer-line {
+  position: relative;
+  display: grid;
+  grid-template-columns: 18px minmax(120px, 1.5fr) minmax(96px, 120px) 62px 70px 64px 84px 18px;
+  gap: 6px;
+  align-items: start;
+  min-width: 540px;
+  padding: 12px 0;
+  border-top: 1px solid #e8ede6;
+}
+.new-transfer-line .line-field-title {
+  display: block;
+  color: #8b978e;
+  font: 500 10px 'IBM Plex Mono', monospace;
+  text-transform: uppercase;
+  letter-spacing: 0.05em;
+  height: 14px;
+  line-height: 14px;
+  white-space: nowrap;
+}
+.new-transfer-line .line-number,
+.new-transfer-line .line-product,
+.new-transfer-line .line-field {
+  display: flex;
+  flex-direction: column;
+}
+.new-transfer-line .line-number-val {
+  height: 34px;
+  display: flex;
+  align-items: center;
+  margin-top: 5px;
+  color: #a3aea5;
+  font: 11px 'IBM Plex Mono', monospace;
+}
+.new-transfer-line .line-product-name {
+  display: block;
+  margin-top: 5px;
+  font-size: 13px;
+  color: #27382f;
+  line-height: 1.3;
+}
+.new-transfer-line .line-product-stock {
+  display: block;
+  color: #8c978f;
+  font-size: 10px;
+  margin-top: 3px;
+}
+.new-transfer-line .line-product-stock.is-short {
+  color: #9a581a;
+}
+.new-transfer-line select,
+.new-transfer-line input {
+  height: 34px;
+  box-sizing: border-box;
+}
+.new-transfer-line label select {
+  display: block;
+  width: 100%;
+  margin-top: 5px;
+  border: 1px solid #cbd5cd;
+  background: #fff;
+  color: var(--ink);
+  padding: 7px 5px;
+  outline: none;
+  font: 12px 'IBM Plex Mono', monospace;
+}
+.new-transfer-line input {
+  text-align: right;
+  padding: 7px 6px;
+  font-weight: 500;
+}
+.new-transfer-line .line-val-display {
+  height: 34px;
+  margin-top: 5px;
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  color: #253b2e;
+  font: 500 12px 'IBM Plex Mono', monospace;
+  box-sizing: border-box;
+}
+.new-transfer-line .line-field-total .line-val-display {
+  font-size: 13px;
+}
+.new-transfer-line .line-field-remove {
+  align-items: center;
+}
+.new-transfer-line .line-field-remove .remove-line {
+  height: 34px;
+  margin-top: 5px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+.new-transfer-line .stock-warning {
+  grid-column: 2 / -1;
+}
+
 /* Document Details inline fields (New Invoice & New Purchase) */
 .invoice-inline-field,
 .purchase-inline-field {
@@ -482,73 +582,6 @@
 .invoice-inline-field input:focus {
   border-color: var(--green);
   box-shadow: 0 0 0 2px #d5e6d9;
-}
-
-/* Warehouse Transfers Filter Bar */
-.transfers-table-meta {
-  height: auto;
-  min-height: 52px;
-  padding: 8px 20px;
-  gap: 12px;
-  flex-wrap: wrap;
-}
-.transfers-filter-row {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  flex-wrap: wrap;
-}
-.transfers-filter-row input,
-.transfers-filter-row select {
-  height: 36px;
-  box-sizing: border-box;
-  border: 1px solid #cbd5cd;
-  background: #fff;
-  color: var(--ink);
-  padding: 0 10px;
-  font-size: 12px;
-  outline: none;
-  border-radius: 0;
-}
-.transfers-filter-row input:focus,
-.transfers-filter-row select:focus {
-  border-color: var(--green);
-  box-shadow: 0 0 0 2px #d5e6d9;
-}
-.transfers-filter-row input.transfer-filter-search {
-  width: 250px;
-}
-.transfers-filter-row input.transfer-filter-search::placeholder {
-  color: #8b978e;
-  line-height: normal;
-}
-.transfers-filter-row select.transfer-filter-select {
-  cursor: pointer;
-  min-width: 135px;
-  padding-right: 20px;
-}
-.transfers-filter-row input.transfer-filter-date {
-  width: 125px;
-  font-family: 'IBM Plex Mono', monospace;
-  font-size: 11px;
-}
-.transfers-filter-row .reset-button {
-  height: 36px;
-  padding: 0 14px;
-  border: 1px solid #cbd5cd;
-  background: #fff;
-  color: #526159;
-  font: 500 11px 'IBM Plex Mono', monospace;
-  cursor: pointer;
-  box-sizing: border-box;
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-}
-.transfers-filter-row .reset-button:hover {
-  background: #f4f6f3;
-  border-color: var(--green);
-  color: var(--green-dark);
 }
 
 /* Reports Filter Bar & Controls */
