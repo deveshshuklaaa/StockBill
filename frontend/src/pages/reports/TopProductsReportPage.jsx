@@ -3,7 +3,7 @@ import { apiErrorMessage } from '../../api/client'
 import { fetchTopProductsReport } from '../../api/reports'
 import StatusMessage from '../../components/StatusMessage'
 import ReportsShared from '../../components/ReportsShared'
-import { useReportRange, daysAgo, today } from '../../components/ReportsShared'
+import { useReportRange, startOfMonth, today } from '../../components/ReportsShared'
 import { formatQuantity } from '../../utils/format'
 
 function money(value) { return `₹${Number(value || 0).toLocaleString('en-IN', { minimumFractionDigits: 2 })}` }
@@ -14,7 +14,7 @@ export default function TopProductsReportPage() {
   const [error, setError] = useState('')
   const [busy, setBusy] = useState(false)
   const [sortBy, setSortBy] = useState('quantity')
-  const { fromInput, toInput, setFromInput, setToInput, range, apply } = useReportRange({ initialFrom: daysAgo(30), initialTo: today() })
+  const { fromInput, toInput, setFromInput, setToInput, range, apply } = useReportRange({ initialFrom: startOfMonth(), initialTo: today() })
   const [sortFilter, setSortFilter] = useState('quantity')
 
   useEffect(() => {

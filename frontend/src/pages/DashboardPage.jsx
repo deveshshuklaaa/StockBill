@@ -3,7 +3,7 @@ import { Link } from 'react-router-dom'
 import { apiErrorMessage, apiForbiddenMessage } from '../api/client'
 import { fetchDashboard } from '../api/reports'
 import StatusMessage from '../components/StatusMessage'
-import { daysAgo, today } from '../components/ReportsShared'
+import { startOfMonth, today } from '../components/ReportsShared'
 import { formatQuantity } from '../utils/format'
 
 function money(value) { return `₹${Number(value || 0).toLocaleString('en-IN', { minimumFractionDigits: 2 })}` }
@@ -14,9 +14,9 @@ export default function DashboardPage() {
   const [data, setData] = useState(null)
   const [error, setError] = useState('')
   const [busy, setBusy] = useState(false)
-  const [from, setFrom] = useState(daysAgo(30))
+  const [from, setFrom] = useState(startOfMonth())
   const [to, setTo] = useState(today())
-  const [range, setRange] = useState({ from: daysAgo(30), to: today() })
+  const [range, setRange] = useState({ from: startOfMonth(), to: today() })
 
   useEffect(() => {
     let cancelled = false

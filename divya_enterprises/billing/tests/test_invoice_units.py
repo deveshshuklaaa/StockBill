@@ -307,7 +307,9 @@ class InvoiceUnitConversionTests(APITestCase):
         }
         response = self.post_invoice(payload)
         self.assertEqual(response.status_code, 400, response.data)
-        self.assertIn("insufficient stock", str(response.data["line_items"]).lower())
+        message = str(response.data["line_items"])
+        self.assertIn("Not enough stock for", message)
+        self.assertIn("only 200 pieces available", message)  # no "200.000"
         # Stock unchanged
         self.product.refresh_from_db()
         self.assertEqual(self.product.current_stock, Decimal("200.000"))

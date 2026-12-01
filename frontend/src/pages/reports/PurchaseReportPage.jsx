@@ -4,7 +4,7 @@ import { fetchSuppliers } from '../../api/suppliers'
 import { fetchPurchaseReport } from '../../api/reports'
 import StatusMessage from '../../components/StatusMessage'
 import ReportsShared from '../../components/ReportsShared'
-import { useReportRange, daysAgo, today } from '../../components/ReportsShared'
+import { useReportRange, startOfMonth, today } from '../../components/ReportsShared'
 
 function money(value) { return `₹${Number(value || 0).toLocaleString('en-IN', { minimumFractionDigits: 2 })}` }
 
@@ -15,7 +15,7 @@ export default function PurchaseReportPage() {
   const [busy, setBusy] = useState(false)
   const [suppliers, setSuppliers] = useState([])
   const [supplier, setSupplier] = useState('')
-  const { fromInput, toInput, setFromInput, setToInput, range, apply } = useReportRange({ initialFrom: daysAgo(30), initialTo: today() })
+  const { fromInput, toInput, setFromInput, setToInput, range, apply } = useReportRange({ initialFrom: startOfMonth(), initialTo: today() })
   const [supplierFilter, setSupplierFilter] = useState('')
 
   useEffect(() => {

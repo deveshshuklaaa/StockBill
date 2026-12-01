@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useState } from 'react'
 import { Link, useNavigate } from 'react-router-dom'
 import { apiErrorMessage } from '../api/client'
+import { useToast } from '../components/Toast'
 import { fetchProductInventory } from '../api/inventory'
 import { fetchWarehouses, searchPurchaseProducts } from '../api/purchases'
 import { createTransfer, fetchNextTransferNumber } from '../api/transfers'
@@ -50,6 +51,9 @@ export default function NewWarehouseTransferPage() {
 
   const [submitting, setSubmitting] = useState(false)
   const [error, setError] = useState('')
+  const toast = useToast()
+  // Blocking errors: prominent toast first, inline message kept as a fallback.
+  function showError(message) { setError(message); toast.error(message) }
 
   // Load warehouses & initial preview number
   useEffect(() => {
@@ -199,7 +203,7 @@ export default function NewWarehouseTransferPage() {
       const result = await createTransfer(payload, { idempotencyKey })
       navigate(`/inventory/transfers/${result.id}`)
     } catch (err) {
-      setError(apiErrorMessage(err))
+      showError(apiErrorMessage(err))
     } finally {
       setSubmitting(false)
     }

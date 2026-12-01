@@ -702,3 +702,19 @@ input.no-spinner {
 /* Supplier ledger: scroll the table inside its card at narrow widths; print it whole. */
 .ledger-table-scroll { overflow-x: auto; max-width: 100%; -webkit-overflow-scrolling: touch; }
 @media print { .ledger-table-scroll { overflow: visible; } }
+
+/* App-wide toast (components/Toast.jsx): top-center, above the env banner, never blocks the page. */
+.toast-region { position: fixed; top: 16px; left: 50%; transform: translateX(-50%); z-index: 10001; display: grid; gap: 10px; width: min(560px, calc(100vw - 32px)); pointer-events: none; }
+html.env-banner-on .toast-region { top: calc(var(--env-banner-h) + 16px); }
+.toast { pointer-events: auto; display: flex; align-items: flex-start; gap: 12px; padding: 14px 14px 14px 16px; background: #fff; border: 1px solid #e2b4ad; border-left: 5px solid #b3261e; box-shadow: 0 12px 32px #1e2b2433, 0 2px 6px #1e2b241f; color: #3d1c18; animation: toast-in .18s ease-out; }
+.toast-success { border-color: #b9d6c1; border-left-color: #2e7d4f; color: #1d3a29; }
+.toast-icon { flex: none; width: 22px; height: 22px; display: grid; place-items: center; border-radius: 50%; background: #b3261e; color: #fff; font: 700 13px 'DM Sans', sans-serif; margin-top: 1px; }
+.toast-success .toast-icon { background: #2e7d4f; }
+.toast-message { flex: 1; margin: 0; font-size: 14px; font-weight: 500; line-height: 1.45; overflow-wrap: anywhere; }
+.toast-close { flex: none; border: 0; background: transparent; color: #7a5a55; font-size: 22px; line-height: 1; padding: 0 2px; cursor: pointer; }
+.toast-close:hover, .toast-close:focus-visible { color: #3d1c18; }
+/* Slide only: never fade, so the toast is fully visible even if the animation is paused (e.g. a background tab). */
+@keyframes toast-in { from { transform: translateY(-8px); } to { transform: none; } }
+@media (prefers-reduced-motion: reduce) { .toast { animation: none; } }
+@media print { .toast-region { display: none !important; } }
+.statement-filters { margin: 0 0 12px; }

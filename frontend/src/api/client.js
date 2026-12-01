@@ -36,55 +36,60 @@ function isNetworkFailure(error) {
   return !error?.response
 }
 
-function validationMessage(data) {
-  // Handle string detail responses
-  if (typeof data?.detail === 'string') return data.detail
+const GENERIC = 'Something went wrong. Please try again.'
 
-  // Handle array responses (malformed backend or unexpected error shape)
-  if (Array.isArray(data)) {
-    const messages = data
-      .map((item) => {
-        if (typeof item === 'string') return item
-        if (item?.detail) return item.detail
-        if (typeof item === 'object') return JSON.stringify(item)
-        return String(item)
-      })
-      .filter(Boolean)
-    return messages.join('; ') || 'An error occurred.'
-  }
-
-  // Handle object responses (field errors)
-  if (typeof data === 'object' && data !== null) {
-    const entries = Object.entries(data)
-      .filter(([key]) => key !== 'detail') // Skip detail if already checked
-      .map(([key, value]) => {
-        if (Array.isArray(value)) {
-          return `${key}: ${value.join(', ')}`
-        }
-        if (typeof value === 'object' && value !== null) {
-          // Nested errors: flatten without numeric keys
-          const nested = Object.entries(value)
-            .map(([_k, v]) => (Array.isArray(v) ? v.join(', ') : String(v)))
-            .join('; ')
-          return `${key}: ${nested}`
-        }
-        return `${key}: ${value}`
-      })
-    return entries.join(' | ') || 'An error occurred.'
-  }
-
-  // Fallback for unexpected types
-  return 'An error occurred.'
+// "line_items" -> "Line items"
+function fieldLabel(key) {
+  const words = String(key).replace(/_/g, ' ').trim()
+  return words ? words.charAt(0).toUpperCase() + words.slice(1) : ''
 }
 
-export function apiErrorMessage(error, { action = 'processing request' } = {}) {
+// DRF's stock per-field messages ("This field is required.") do not say
+// which field they are about. Name the field in a sentence instead of
+// showing a raw "field_name:" prefix.
+function plainFieldMessage(message, key) {
+  const text = String(message).trim()
+  if (key && /^This field\b/.test(text) && key !== 'non_field_errors') {
+    return text.replace(/^This field/, fieldLabel(key))
+  }
+  return text
+}
+
+// Every message string in a DRF error body, in order, without field names.
+function collectMessages(value, key, out) {
+  if (value == null || value === '') return out
+  if (typeof value === 'string' || typeof value === 'number') {
+    out.push(plainFieldMessage(value, key))
+  } else if (Array.isArray(value)) {
+    value.forEach((item) => collectMessages(item, key, out))
+  } else if (typeof value === 'object') {
+    Object.entries(value).forEach(([k, v]) => collectMessages(v, /^\d+$/.test(k) ? key : k, out))
+  }
+  return out
+}
+
+function joinMessages(messages) {
+  const unique = [...new Set(messages.filter(Boolean))]
+  return unique.map((m) => (/[.!?]$/.test(m) ? m : `${m}.`)).join(' ')
+}
+
+function validationMessage(data) {
+  if (typeof data?.detail === 'string') return data.detail
+  if (typeof data === 'string') return data
+  if (Array.isArray(data) || (typeof data === 'object' && data !== null)) {
+    return joinMessages(collectMessages(data, null, [])) || GENERIC
+  }
+  return GENERIC
+}
+
+export function apiErrorMessage(error) {
   if (isNetworkFailure(error)) {
-    return 'Django server could not be reached.'
+    return "Couldn't reach the server. Check your connection and try again."
   }
   const status = error.response?.status
   const data = error.response?.data
   if (data instanceof Blob) {
-    return 'The server returned an unreadable error response.'
+    return GENERIC
   }
   if (status === 503) {
     const message = typeof data?.detail === 'string' ? data.detail : ''
@@ -98,22 +103,17 @@ export function apiErrorMessage(error, { action = 'processing request' } = {}) {
   if (status === 403) return 'You do not have permission to perform this action.'
   if (status === 409) {
     const message = typeof data?.detail === 'string' ? data.detail : ''
-    return message
-      ? message
-      : 'This request conflicts with an existing record (the same Idempotency-Key may have been used with a different payload).'
+    return message || 'This looks like a duplicate submission. Please refresh and try again.'
   }
-  if (status >= 500) return `Server error while ${action}.`
+  if (status >= 500) return 'Something went wrong on our side. Please try again.'
   const message = validationMessage(data)
-  return message || `The request failed (status ${status}).`
+  return message || GENERIC
 }
 
 // 403 message tailored for a specific action, e.g. purchase posting.
-export function apiForbiddenMessage(error, forbiddenAction = 'perform this action', action = forbiddenAction) {
-  if (isNetworkFailure(error)) {
-    return 'Django server could not be reached.'
-  }
-  if (error.response?.status === 403) return `You do not have permission to ${forbiddenAction}.`
-  return apiErrorMessage(error, { action })
+export function apiForbiddenMessage(error, forbiddenAction = 'perform this action') {
+  if (error?.response?.status === 403) return `You do not have permission to ${forbiddenAction}.`
+  return apiErrorMessage(error)
 }
 
 export default api

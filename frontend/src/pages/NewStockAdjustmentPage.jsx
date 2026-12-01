@@ -2,6 +2,7 @@ import { useEffect, useMemo, useState } from 'react'
 import { Link, useNavigate } from 'react-router-dom'
 import { createAdjustment, fetchNextAdjustmentNumber } from '../api/adjustments'
 import { apiErrorMessage } from '../api/client'
+import { useToast } from '../components/Toast'
 import { fetchProductInventory } from '../api/inventory'
 import { fetchWarehouses, searchPurchaseProducts } from '../api/purchases'
 import StatusMessage from '../components/StatusMessage'
@@ -44,6 +45,9 @@ export default function NewStockAdjustmentPage() {
 
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
+  const toast = useToast()
+  // Blocking errors: prominent toast first, inline message kept as a fallback.
+  function showError(message) { setError(message); toast.error(message) }
 
   // Load initial warehouses & preview next number
   useEffect(() => {
@@ -177,35 +181,35 @@ export default function NewStockAdjustmentPage() {
     setError('')
 
     if (!selectedProduct) {
-      setError('Please select a product.')
+      showError('Please select a product.')
       return
     }
     if (!warehouseId) {
-      setError('Please select a warehouse.')
+      showError('Please select a warehouse.')
       return
     }
     if (enteredQty <= 0) {
-      setError('Quantity must be greater than zero.')
+      showError('Quantity must be greater than zero.')
       return
     }
     if (isInsufficientStock) {
-      setError('Insufficient stock for this adjustment.')
+      showError('Insufficient stock for this adjustment.')
       return
     }
     if (isIn && (costPerPiece === '' || Number(costPerPiece) < 0)) {
-      setError('Adjustment Cost (per Piece) is required for stock additions.')
+      showError('Adjustment Cost (per Piece) is required for stock additions.')
       return
     }
     if (!effectiveDate) {
-      setError('Effective date is required.')
+      showError('Effective date is required.')
       return
     }
     if (effectiveDate > today()) {
-      setError('Effective date cannot be in the future.')
+      showError('Effective date cannot be in the future.')
       return
     }
     if (reason === 'Other' && !note.trim()) {
-      setError("A note is required when reason is 'Other'.")
+      showError("A note is required when reason is 'Other'.")
       return
     }
 
@@ -230,7 +234,7 @@ export default function NewStockAdjustmentPage() {
       const data = await createAdjustment(payload, { idempotencyKey })
       navigate(`/inventory/adjustments/${data.id}`)
     } catch (err) {
-      setError(apiErrorMessage(err))
+      showError(apiErrorMessage(err))
     } finally {
       setBusy(false)
     }

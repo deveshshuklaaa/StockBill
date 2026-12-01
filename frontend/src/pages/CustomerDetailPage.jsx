@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react'
-import { Link, useParams } from 'react-router-dom'
+import { Link, useLocation, useNavigate, useParams } from 'react-router-dom'
 import { apiErrorMessage, apiForbiddenMessage } from '../api/client'
 import {
   fetchCustomer,
@@ -11,6 +11,7 @@ import {
   reversePayment,
 } from '../api/customers'
 import StatusMessage from '../components/StatusMessage'
+import { startOfMonth, today } from '../components/ReportsShared'
 import { useAuth } from '../context/AuthContext'
 import { invoiceLabel } from '../utils/format'
 
@@ -47,6 +48,8 @@ const STATEMENT_TYPE_LABELS = {
 
 export default function CustomerDetailPage() {
   const { id } = useParams()
+  const navigate = useNavigate()
+  const location = useLocation()
   const { user } = useAuth()
   const isAdmin = user?.role === 'admin'
 
@@ -54,6 +57,8 @@ export default function CustomerDetailPage() {
   const [report, setReport] = useState(null)
   const [error, setError] = useState('')
   const [busy, setBusy] = useState(false)
+  const [statementFrom, setStatementFrom] = useState(startOfMonth())
+  const [statementTo, setStatementTo] = useState(today())
 
   const [showPaymentForm, setShowPaymentForm] = useState(false)
   const [paymentAmount, setPaymentAmount] = useState('')
@@ -81,9 +86,6 @@ export default function CustomerDetailPage() {
     fetchCustomer(id)
       .then((data) => { if (!cancelled) setCustomer(data) })
       .catch((err) => { if (!cancelled) setError(apiErrorMessage(err)) })
-    fetchCustomerReport(id)
-      .then((data) => { if (!cancelled) setReport(data) })
-      .catch((err) => { if (!cancelled) setError(apiErrorMessage(err)) })
 
     fetchCustomerMRPPricing(id)
       .then((data) => {
@@ -99,6 +101,25 @@ export default function CustomerDetailPage() {
 
     return () => { cancelled = true }
   }, [id])
+
+  // The account statement follows the date filter; invoices, payments and
+  // the outstanding balance in the same response stay all-time.
+  useEffect(() => {
+    if (!statementFrom || !statementTo) return undefined
+    let cancelled = false
+    fetchCustomerReport(id, { from: statementFrom, to: statementTo })
+      .then((data) => { if (!cancelled) setReport(data) })
+      .catch((err) => { if (!cancelled) setError(apiErrorMessage(err)) })
+    return () => { cancelled = true }
+  }, [id, statementFrom, statementTo])
+
+  function goBack() {
+    // location.key is 'default' when this page is the first entry of the
+    // app's history (opened directly or in a new tab): there is nothing in
+    // the app to go back to, so fall back to the customers list.
+    if (window.history.length <= 1 || location.key === 'default') navigate('/customers')
+    else navigate(-1)
+  }
 
   async function refreshPricing() {
     try {
@@ -169,7 +190,7 @@ export default function CustomerDetailPage() {
 
   async function refreshReport() {
     try {
-      const data = await fetchCustomerReport(id)
+      const data = await fetchCustomerReport(id, { from: statementFrom, to: statementTo })
       setReport(data)
     } catch (err) {
       setError(apiErrorMessage(err))
@@ -216,13 +237,15 @@ export default function CustomerDetailPage() {
   const invoices = report?.invoices || []
   const payments = report?.payments || []
   const statement = report?.statement || []
+  // A dated statement always opens with the brought-forward balance row.
+  const hasBroughtForward = Boolean(report?.statement_from)
   const outstanding = report ? report.outstanding_balance : customer.outstanding_balance
   const availableCredit = report ? report.available_credit : customer.available_credit
   const openInvoices = invoices.filter((invoice) => invoice.state === 'POSTED' && invoice.payment_status !== 'paid')
 
   return <section className="page-section invoice-detail-page">
     <header className="detail-toolbar">
-      <Link className="quiet-button" to="/customers">← Customers</Link>
+      <button type="button" className="quiet-button" onClick={goBack}>← Back</button>
       <div className="detail-actions">
         <button className="primary-button" onClick={() => setShowPaymentForm((v) => !v)} disabled={busy}>{showPaymentForm ? 'Close payment form' : 'Record payment'}</button>
       </div>
@@ -534,9 +557,22 @@ export default function CustomerDetailPage() {
       </table></div>}
 
       <p className="eyebrow" style={{ margin: '26px 0 12px' }}>Account statement</p>
-      {statement.length === 0 ? <div className="empty-state">No transactions yet.</div> : <div className="table-scroll"><table>
+      <div className="filter-row report-filters statement-filters">
+        <label className="filter-field">From<input type="date" value={statementFrom} max={statementTo || undefined} onChange={(e) => setStatementFrom(e.target.value)} aria-label="Statement from date" /></label>
+        <label className="filter-field">To<input type="date" value={statementTo} min={statementFrom || undefined} onChange={(e) => setStatementTo(e.target.value)} aria-label="Statement to date" /></label>
+      </div>
+      {statement.length === 0 && !hasBroughtForward ? <div className="empty-state">{report?.statement_from ? 'No transactions in this period.' : 'No transactions yet.'}</div> : <div className="table-scroll"><table>
         <thead><tr><th>Date</th><th>Reference</th><th>Type</th><th>Debit</th><th>Credit</th><th>Balance</th></tr></thead>
-        <tbody>{statement.map((row, index) => <tr key={index} className={row.type === 'PAYMENT_REVERSAL' || row.type === 'DEBIT_NOTE' ? 'archived-row' : ''}>
+        <tbody>{hasBroughtForward && <tr className="brought-forward-row">
+          <td>{report.statement_from}</td>
+          <td><strong>Balance of earlier entries</strong></td>
+          <td><span className="type-chip">Brought forward</span></td>
+          <td className="stock-value">—</td>
+          <td className="stock-value">—</td>
+          <td><strong className="balance due">{money(report.statement_opening_balance)}</strong></td>
+        </tr>}
+        {statement.length === 0 && <tr><td colSpan={6} className="empty-state">No transactions in this period.</td></tr>}
+        {statement.map((row, index) => <tr key={index} className={row.type === 'PAYMENT_REVERSAL' || row.type === 'DEBIT_NOTE' ? 'archived-row' : ''}>
           <td>{row.date || '—'}</td>
           <td><strong>{row.reference}</strong></td>
           <td><span className="type-chip">{STATEMENT_TYPE_LABELS[row.type] || row.type}</span></td>
@@ -545,8 +581,8 @@ export default function CustomerDetailPage() {
           <td><strong className="balance due">{money(row.balance)}</strong></td>
         </tr>)}</tbody>
       </table></div>}
-      {statement.length > 0 && <div className="detail-total">
-        <span>Closing balance {money(report.statement_closing_balance)}</span>
+      {(statement.length > 0 || hasBroughtForward) && <div className="detail-total">
+        <span>{report.statement_to ? `Balance as of ${report.statement_to}` : 'Closing balance'} {money(report.statement_closing_balance)}</span>
         <strong>{money(outstanding)} outstanding</strong>
       </div>}
     </div>

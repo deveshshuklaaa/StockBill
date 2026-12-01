@@ -4,12 +4,26 @@ import { Link } from 'react-router-dom'
 // Shared date-range + report navigation for all report pages.
 // Date semantics: backend invoice_date/purchase invoice_date, inclusive
 // on both boundaries (from=X&to=X covers the whole day X).
-export function today() { return new Date().toISOString().slice(0, 10) }
+// Dates are built from the browser's local calendar day, not toISOString()
+// (UTC): in IST, local midnight is 18:30 the previous day in UTC, so a UTC
+// slice would put the 1st of the month on the last day of the month before.
+export function localDateString(d) {
+  const month = String(d.getMonth() + 1).padStart(2, '0')
+  const day = String(d.getDate()).padStart(2, '0')
+  return `${d.getFullYear()}-${month}-${day}`
+}
+
+export function today() { return localDateString(new Date()) }
 
 export function daysAgo(n) {
   const d = new Date()
   d.setDate(d.getDate() - n)
-  return d.toISOString().slice(0, 10)
+  return localDateString(d)
+}
+
+export function startOfMonth() {
+  const d = new Date()
+  return localDateString(new Date(d.getFullYear(), d.getMonth(), 1))
 }
 
 export default function ReportFilters({ from, to, onFrom, onTo, onApply, fromLabel = 'From', toLabel = 'To', children }) {

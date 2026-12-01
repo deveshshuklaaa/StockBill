@@ -30,7 +30,7 @@ from .models import (
     Warehouse,
 )
 from .purchase_services import MASTER_BOX_ATTRIBUTE_CODE, _master_box_size
-from .services import ensure_inventory_balance, get_default_warehouse, sellable_stock_total
+from .services import ensure_inventory_balance, get_default_warehouse, sellable_stock_total, stock_quantity_text
 
 
 MONEY_QUANTUM = Decimal("0.01")
@@ -234,7 +234,8 @@ def post_stock_adjustment(
                 {
                     "quantity": (
                         f"Insufficient stock for this adjustment. "
-                        f"Available: {current_qty}, Requested: {base_qty}."
+                        f"Available: {stock_quantity_text(current_qty, p_obj.base_unit)}, "
+                        f"Requested: {stock_quantity_text(base_qty, p_obj.base_unit)}."
                     )
                 }
             )

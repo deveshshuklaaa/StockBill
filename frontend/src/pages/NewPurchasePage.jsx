@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { Link, useNavigate, useSearchParams } from 'react-router-dom'
 import api, { apiErrorMessage, apiForbiddenMessage } from '../api/client'
+import { useToast } from '../components/Toast'
 import {
   fetchNextPurchaseNumber,
   fetchPurchase,
@@ -103,6 +104,9 @@ export default function NewPurchasePage() {
   const [activeSuggestionIndex, setActiveSuggestionIndex] = useState(0)
   const [lines, setLines] = useState([])
   const [error, setError] = useState('')
+  const toast = useToast()
+  // Blocking errors: prominent toast first, inline message kept as a fallback.
+  function showError(message) { setError(message); toast.error(message) }
   const [loading, setLoading] = useState(true)
   const [saving, setSaving] = useState(false)
   const [posting, setPosting] = useState(false)
@@ -553,7 +557,7 @@ export default function NewPurchasePage() {
 
   async function submit(post) {
     const problem = validate()
-    if (problem) { setError(problem); return }
+    if (problem) { showError(problem); return }
     if (post) { setPosting(true) } else { setSaving(true) }
     setError('')
     try {
@@ -596,7 +600,7 @@ export default function NewPurchasePage() {
         navigate(`/purchases/${data.id}`)
       }
     } catch (err) {
-      setError(
+      showError(
         apiForbiddenMessage(
           err,
           post ? 'post purchases' : (isEditMode ? 'update purchase drafts' : 'save purchase drafts'),

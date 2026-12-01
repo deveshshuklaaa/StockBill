@@ -5,6 +5,28 @@ from rest_framework import serializers
 
 from .models import InventoryBalance, Product, StockLedger, Warehouse
 
+_UNIT_WORDS = {
+    Product.UNIT_PIECE: ("piece", "pieces"),
+    Product.UNIT_BOX: ("box", "boxes"),
+    Product.UNIT_CARTON: ("carton", "cartons"),
+}
+
+
+def stock_quantity_text(quantity, unit=Product.UNIT_PIECE):
+    """A stock quantity as a shopkeeper would say it: ``Decimal("40.000")``
+    in pieces reads "40 pieces", ``Decimal("2.500")`` boxes "2.5 boxes"."""
+    quantity = Decimal(quantity)
+    number = f"{quantity.normalize():f}" if quantity else "0"
+    singular, plural = _UNIT_WORDS.get(unit, (unit or "unit", unit or "units"))
+    return f"{number} {singular if quantity == 1 else plural}"
+
+
+def insufficient_stock_message(product, available):
+    """Plain-language 'not enough stock' error naming the product and what is left."""
+    if available <= 0:
+        return f"Not enough stock for {product.name} — none available."
+    return f"Not enough stock for {product.name} — only {stock_quantity_text(available, product.base_unit)} available."
+
 
 DEFAULT_WAREHOUSE_CODE = "MAIN"
 # Holding location for damaged returns awaiting 1:1 supplier replacement.
@@ -89,7 +111,7 @@ def adjust_inventory(*, product, quantity_delta, movement_type, created_by=None,
     next_quantity = balance.quantity_on_hand + delta
     if next_quantity < 0:
         raise serializers.ValidationError(
-            {"quantity": f"Insufficient stock for {product.name}. Available: {balance.quantity_on_hand}."}
+            {"quantity": insufficient_stock_message(product, balance.quantity_on_hand)}
         )
     balance.quantity_on_hand = next_quantity
     with connection.cursor() as cursor:

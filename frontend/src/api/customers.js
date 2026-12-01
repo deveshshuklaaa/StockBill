@@ -16,8 +16,13 @@ export async function fetchCustomer(id) {
   return data
 }
 
-export async function fetchCustomerReport(id) {
-  const { data } = await api.get(`/customers/${id}/report/`)
+// Optional { from, to } (YYYY-MM-DD) limit the account statement; earlier
+// entries come back as a brought-forward opening balance.
+export async function fetchCustomerReport(id, { from = '', to = '' } = {}) {
+  const params = {}
+  if (from) params.from = from
+  if (to) params.to = to
+  const { data } = await api.get(`/customers/${id}/report/`, { params })
   return data
 }
 

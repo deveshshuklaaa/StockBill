@@ -9,7 +9,7 @@ from rest_framework.exceptions import PermissionDenied, ValidationError
 
 from customers.models import Customer
 from inventory.models import InventoryBalance, Product, ProductAttributeValue, StockLedger, Warehouse
-from inventory.services import adjust_inventory, ensure_inventory_balance, get_default_warehouse
+from inventory.services import adjust_inventory, ensure_inventory_balance, get_default_warehouse, insufficient_stock_message
 from .models import AuditLog, BusinessProfile, CreditNote, CreditNoteLineItem, Invoice, InvoiceLineItem, Payment, PaymentReversal, refresh_invoice_payment_status
 from .numbering import next_credit_note_number, next_invoice_number
 from .tax_engine import calculate_gst, round_inr, round_paise
@@ -256,7 +256,7 @@ def _validate_invoice_lines(line_items, customer=None, warehouse=None):
         available = balances.get(product_id).quantity_on_hand if product_id in balances else Decimal("0.000")
         if quantity > available:
             raise serializers.ValidationError(
-                {"line_items": f"Insufficient stock for {product.name}. Available: {available}."}
+                {"line_items": insufficient_stock_message(product, available)}
             )
 
     return products, balances

@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState } from 'react'
 import { Link, useParams } from 'react-router-dom'
 import { apiErrorMessage, apiForbiddenMessage } from '../api/client'
+import { useToast } from '../components/Toast'
 import {
   balanceLabel,
   createSupplierPayment,
@@ -35,6 +36,9 @@ export default function SupplierLedgerPage() {
 
   const [ledger, setLedger] = useState(null)
   const [error, setError] = useState('')
+  const toast = useToast()
+  // Blocking errors: prominent toast first, inline message kept as a fallback.
+  function showError(message) { setError(message); toast.error(message) }
   const [message, setMessage] = useState('')
   const [from, setFrom] = useState('')
   const [to, setTo] = useState('')
@@ -62,7 +66,7 @@ export default function SupplierLedgerPage() {
 
   async function recordPayment(event) {
     event.preventDefault()
-    if (!(Number(payment.amount) > 0)) { setError('Enter a payment amount greater than zero.'); return }
+    if (!(Number(payment.amount) > 0)) { showError('Enter a payment amount greater than zero.'); return }
     setBusy(true)
     setError('')
     setMessage('')
@@ -79,14 +83,14 @@ export default function SupplierLedgerPage() {
       setMessage('Payment recorded.')
       await load({ from, to })
     } catch (err) {
-      setError(apiErrorMessage(err, { action: 'recording payment' }))
+      showError(apiErrorMessage(err, { action: 'recording payment' }))
     } finally {
       setBusy(false)
     }
   }
 
   async function confirmReversal() {
-    if (!reversing?.reason?.trim()) { setError('A reversal reason is required.'); return }
+    if (!reversing?.reason?.trim()) { showError('A reversal reason is required.'); return }
     setBusy(true)
     setError('')
     try {
@@ -95,7 +99,7 @@ export default function SupplierLedgerPage() {
       setMessage('Payment reversed.')
       await load({ from, to })
     } catch (err) {
-      setError(err.response?.status === 403 ? apiForbiddenMessage(err, 'reverse supplier payments') : apiErrorMessage(err, { action: 'reversing payment' }))
+      showError(err.response?.status === 403 ? apiForbiddenMessage(err, 'reverse supplier payments') : apiErrorMessage(err, { action: 'reversing payment' }))
     } finally {
       setBusy(false)
     }

@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react'
 import { Link, useNavigate, useParams } from 'react-router-dom'
 import { apiErrorMessage, apiForbiddenMessage } from '../api/client'
+import { useToast } from '../components/Toast'
 import { cancelInvoice, deleteDraftInvoice, fetchCorrectionEligibility, fetchInvoice, postInvoice, printInvoicePdf } from '../api/invoices'
 import CreditNotePanel from '../components/CreditNotePanel'
 import StatusMessage from '../components/StatusMessage'
@@ -24,6 +25,9 @@ export default function InvoiceDetailPage() {
   const isAdmin = user?.role === 'admin' || user?.normalized_role === 'admin'
   const [invoice, setInvoice] = useState(null)
   const [error, setError] = useState('')
+  const toast = useToast()
+  // Blocking errors: prominent toast first, inline message kept as a fallback.
+  function showError(message) { setError(message); toast.error(message) }
   const [downloading, setDownloading] = useState(null)
   const [showCancel, setShowCancel] = useState(false)
   const [showDeleteModal, setShowDeleteModal] = useState(false)
@@ -73,7 +77,7 @@ export default function InvoiceDetailPage() {
       const updated = await postInvoice(id)
       setInvoice(updated)
     } catch (err) {
-      setError(apiErrorMessage(err, { action: 'posting invoice' }))
+      showError(apiErrorMessage(err, { action: 'posting invoice' }))
     } finally {
       setBusy(false)
     }

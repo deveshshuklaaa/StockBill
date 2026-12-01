@@ -72,8 +72,9 @@ class CustomerAccountTests(APITestCase):
         client.force_authenticate(user)
         return client
 
-    def create_posted_invoice(self, customer, invoice_number, amount, payment_type="credit"):
+    def create_posted_invoice(self, customer, invoice_number, amount, payment_type="credit", **extra):
         return Invoice.objects.create(
+            **extra,
             invoice_number=invoice_number,
             customer=customer,
             payment_type=payment_type,
@@ -121,6 +122,17 @@ class CustomerAccountTests(APITestCase):
         self.assertNotEqual(
             page2.data["results"][0]["id"], active_response.data["results"][0]["id"]
         )
+
+    def test_customer_list_is_alphabetical_by_name(self):
+        Customer.objects.create(name="Zeta Mart")
+        Customer.objects.create(name="Alpha Stores")
+        Customer.objects.create(name="Alpha Stores")
+        response = self.client.get("/api/customers/")
+        self.assertEqual(response.status_code, 200)
+        names = [row["name"] for row in response.data["results"]]
+        self.assertEqual(names, ["Alpha Stores", "Alpha Stores", "J K Traders", "Sharma Store", "Zeta Mart"])
+        ids = [row["id"] for row in response.data["results"][:2]]
+        self.assertEqual(ids, sorted(ids))  # id breaks name ties
 
     def test_customer_list_includes_authoritative_balances(self):
         self.create_posted_invoice(self.customer, "INV-C-0001", "500.00")
@@ -244,6 +256,51 @@ class CustomerAccountTests(APITestCase):
         # opening 100 + invoice 500 - payment 200 + reversal 50 - credit note 100
         self.assertEqual(closing, Decimal("350.00"))
         self.assertEqual(statement[-1]["balance"], Decimal("350.00"))
+
+    def test_customer_report_statement_date_range_brings_balance_forward(self):
+        self.customer.opening_balance = Decimal("100.00")
+        self.customer.save(update_fields=["opening_balance", "updated_at"])
+        self.create_posted_invoice(self.customer, "INV-C-0101", "500.00", invoice_date=date(2026, 10, 20))
+        Payment.objects.create(customer=self.customer, amount=Decimal("200.00"), payment_date=date(2026, 10, 25))
+        self.create_posted_invoice(self.customer, "INV-C-0102", "300.00", invoice_date=date(2026, 11, 10))
+        Payment.objects.create(customer=self.customer, amount=Decimal("50.00"), payment_date=date(2026, 11, 15))
+        self.create_posted_invoice(self.customer, "INV-C-0103", "70.00", invoice_date=date(2026, 12, 5))
+
+        response = self.client.get(
+            f"/api/customers/{self.customer.pk}/report/", {"from": "2026-11-01", "to": "2026-11-30"}
+        )
+        self.assertEqual(response.status_code, 200)
+        data = response.data
+        self.assertEqual(data["statement_from"], date(2026, 11, 1))
+        self.assertEqual(data["statement_to"], date(2026, 11, 30))
+        # opening 100 + invoice 500 - payment 200, all before the range
+        self.assertEqual(data["statement_opening_balance"], Decimal("400.00"))
+        self.assertEqual([row["type"] for row in data["statement"]], ["INVOICE", "PAYMENT"])
+        self.assertEqual([row["balance"] for row in data["statement"]], [Decimal("700.00"), Decimal("650.00")])
+        # Balance as of the 30th excludes the December invoice...
+        self.assertEqual(data["statement_closing_balance"], Decimal("650.00"))
+        # ...while the all-time balance still includes it and matches outstanding.
+        self.assertEqual(data["statement_current_balance"], Decimal("720.00"))
+        self.assertEqual(data["statement_current_balance"], data["outstanding_balance"])
+
+    def test_customer_report_statement_without_dates_is_full_ledger(self):
+        self.customer.opening_balance = Decimal("100.00")
+        self.customer.save(update_fields=["opening_balance", "updated_at"])
+        self.create_posted_invoice(self.customer, "INV-C-0104", "500.00", invoice_date=date(2025, 1, 5))
+
+        response = self.client.get(f"/api/customers/{self.customer.pk}/report/")
+        data = response.data
+        self.assertIsNone(data["statement_from"])
+        self.assertIsNone(data["statement_to"])
+        self.assertEqual(data["statement_opening_balance"], Decimal("0.00"))
+        self.assertEqual(sorted(row["type"] for row in data["statement"]), ["INVOICE", "OPENING"])
+        self.assertEqual(data["statement_closing_balance"], Decimal("600.00"))
+        self.assertEqual(data["statement_current_balance"], Decimal("600.00"))
+
+    def test_customer_report_rejects_malformed_statement_dates(self):
+        response = self.client.get(f"/api/customers/{self.customer.pk}/report/", {"from": "01-11-2026"})
+        self.assertEqual(response.status_code, 400)
+        self.assertIn("from", response.data)
 
     def test_customer_report_ignores_cancelled_and_draft_invoices_in_statement(self):
         self.create_posted_invoice(self.customer, "INV-C-0006", "300.00")
