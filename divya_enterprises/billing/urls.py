@@ -23,6 +23,7 @@ from .views import (
     InvoicePostView,
 )
 from .reporting import DailySalesReportView, ProfitLossReportView, StockValuationReportView, TopProductsReportView
+from .gstr1 import Gstr1HsnReportExportView, Gstr1HsnReportView
 from .reports import (
     CustomerSalesReportView,
     DashboardReportView,
@@ -66,6 +67,8 @@ urlpatterns = [
     path("reports/sales/", SalesSummaryReportView.as_view(), name="sales-report"),
     path("reports/sales-gst/", SalesGstReportView.as_view(), name="sales-gst-report"),
     path("reports/sales-gst/export/", SalesGstReportExportView.as_view(), name="sales-gst-report-export"),
+    path("reports/gstr1-hsn/", Gstr1HsnReportView.as_view(), name="gstr1-hsn-report"),
+    path("reports/gstr1-hsn/export/", Gstr1HsnReportExportView.as_view(), name="gstr1-hsn-report-export"),
     path("reports/purchases/", PurchaseSummaryReportView.as_view(), name="purchases-report"),
     path("reports/inventory/", InventoryValuationReportView.as_view(), name="inventory-report"),
     path("reports/inventory/export/", InventoryStockExportView.as_view(), name="inventory-report-export"),

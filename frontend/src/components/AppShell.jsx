@@ -76,6 +76,9 @@ export default function AppShell() {
           <NavLink to="/reports/sales-gst" className={({ isActive }) => isActive ? 'nav-item active' : 'nav-item'}>
             <span className="nav-symbol">G</span> Sales GST
           </NavLink>
+          <NavLink to="/reports/gstr1-hsn" className={({ isActive }) => isActive ? 'nav-item active' : 'nav-item'}>
+            <span className="nav-symbol">1</span> GSTR-1 HSN
+          </NavLink>
           <NavLink to="/reports/products" className={({ isActive }) => isActive ? 'nav-item active' : 'nav-item'}>
             <span className="nav-symbol">M</span> Product Sales
           </NavLink>

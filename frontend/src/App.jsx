@@ -44,6 +44,7 @@ const InvoiceDetailPage = lazy(() => import('./pages/InvoiceDetailPage'))
 // Reports
 const SalesReportPage = lazy(() => import('./pages/reports/SalesReportPage'))
 const SalesGstReportPage = lazy(() => import('./pages/reports/SalesGstReportPage'))
+const Gstr1HsnReportPage = lazy(() => import('./pages/reports/Gstr1HsnReportPage'))
 const PurchaseReportPage = lazy(() => import('./pages/reports/PurchaseReportPage'))
 const InventoryReportPage = lazy(() => import('./pages/reports/InventoryReportPage'))
 const StockMovementReportPage = lazy(() => import('./pages/reports/StockMovementReportPage'))
@@ -74,6 +75,7 @@ function App() {
                 <Route path="/dashboard" element={<DashboardPage />} />
                 <Route path="/reports/sales" element={<SalesReportPage />} />
                 <Route path="/reports/sales-gst" element={<SalesGstReportPage />} />
+                <Route path="/reports/gstr1-hsn" element={<Gstr1HsnReportPage />} />
                 <Route path="/reports/purchases" element={<PurchaseReportPage />} />
                 <Route path="/reports/inventory" element={<InventoryReportPage />} />
                 <Route path="/reports/stock-movement" element={<StockMovementReportPage />} />

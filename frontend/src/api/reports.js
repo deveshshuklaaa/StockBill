@@ -100,3 +100,26 @@ export async function exportSalesGstReportXlsx({ from, to }) {
   URL.revokeObjectURL(url)
   return blob
 }
+
+export async function fetchGstr1HsnReport({ from, to }) {
+  const { data } = await api.get('/reports/gstr1-hsn/', { params: { from, to } })
+  return data
+}
+
+export async function exportGstr1HsnReportXlsx({ from, to }) {
+  const response = await api.get('/reports/gstr1-hsn/export/', {
+    params: { from, to },
+    responseType: 'blob',
+  })
+  const blob = new Blob([response.data], {
+    type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+  })
+  const url = URL.createObjectURL(blob)
+  const link = document.createElement('a')
+  link.href = url
+  link.download = `gstr1-hsn-${(from || '').replace(/-/g, '')}-${(to || '').replace(/-/g, '')}.xlsx`
+  document.body.appendChild(link)
+  link.click()
+  link.remove()
+  URL.revokeObjectURL(url)
+}
