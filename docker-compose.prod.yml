@@ -1,0 +1,105 @@
+# StockBill production stack for the cloud (Oracle VPS, app.stockbill.app
+# behind a Cloudflare Tunnel). The dev stack in docker-compose.yml is separate.
+#
+#   cp .env.production.example .env.production   # then fill in every value
+#   docker compose -f docker-compose.prod.yml --env-file .env.production up -d --build
+#
+# Only nginx is published, on loopback (127.0.0.1:${NGINX_HOST_PORT}). The
+# public route is the cloudflared tunnel -> http://nginx:80 on the compose
+# network. cloudflared runs only when COMPOSE_PROFILES=tunnel (set in
+# .env.production together with CF_TUNNEL_TOKEN).
+
+# Own project name: without it Compose would use the folder name, the same
+# project as the dev docker-compose.yml, and its "db" service would take over
+# the dev database container. Override with -p for side-by-side test stacks.
+name: stockbill-cloud
+
+x-logging: &default-logging
+  driver: json-file
+  options:
+    max-size: "10m"
+    max-file: "5"
+
+services:
+  db:
+    image: postgres:16-bookworm
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: ${DB_NAME:?Set DB_NAME in .env.production}
+      POSTGRES_USER: ${DB_USER:?Set DB_USER in .env.production}
+      POSTGRES_PASSWORD: ${DB_PASSWORD:?Set DB_PASSWORD in .env.production}
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U \"$${POSTGRES_USER}\" -d \"$${POSTGRES_DB}\""]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+    logging: *default-logging
+    # No "ports:": only web reaches PostgreSQL, on the compose network.
+
+  web:
+    build:
+      context: .
+      dockerfile: Dockerfile.prod
+      target: web
+    image: stockbill-cloud-web:latest
+    restart: unless-stopped
+    env_file: .env.production
+    environment:
+      DB_HOST: db
+      DB_PORT: "5432"
+    depends_on:
+      db:
+        condition: service_healthy
+    volumes:
+      - static:/app/staticfiles
+      - media:/app/media
+    healthcheck:
+      # /api/meta/ is unauthenticated; send a Host Django accepts.
+      test: ["CMD", "python", "-c", "import os, urllib.request as u; h=os.environ['ALLOWED_HOSTS'].split(',')[0].strip(); u.urlopen(u.Request('http://127.0.0.1:8000/api/meta/', headers={'Host': h}), timeout=5)"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+      start_period: 60s
+    logging: *default-logging
+    # No "ports:": nginx proxies to web:8000 on the compose network.
+
+  nginx:
+    build:
+      context: .
+      dockerfile: Dockerfile.prod
+      target: nginx
+      args:
+        VITE_API_BASE_URL: /api
+    image: stockbill-cloud-nginx:latest
+    restart: unless-stopped
+    depends_on:
+      web:
+        condition: service_healthy
+    volumes:
+      - static:/srv/django/static:ro
+      - media:/srv/django/media:ro
+    ports:
+      # Loopback only, for local checks and SSH port-forwarding. Never 0.0.0.0.
+      # Container port 8081 is the listener that strips CF-Connecting-IP;
+      # port 80 (tunnel) is reachable only by cloudflared on this network.
+      - "127.0.0.1:${NGINX_HOST_PORT:-8080}:8081"
+    logging: *default-logging
+
+  cloudflared:
+    # Started only with COMPOSE_PROFILES=tunnel (or --profile tunnel). In the
+    # Cloudflare dashboard, route app.stockbill.app to http://nginx:80 (the
+    # tunnel listener, not 8081), so CF-Connecting-IP reaches Django.
+    profiles: ["tunnel"]
+    image: cloudflare/cloudflared:2026.6.0
+    restart: unless-stopped
+    command: tunnel --no-autoupdate run --token ${CF_TUNNEL_TOKEN:-}
+    depends_on:
+      - nginx
+    logging: *default-logging
+
+volumes:
+  pgdata:
+  static:
+  media:
