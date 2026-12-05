@@ -1,0 +1,78 @@
+# syntax=docker/dockerfile:1
+# Production images for StockBill. Build from the repository root:
+#   docker compose -f docker-compose.prod.yml --env-file .env.production build
+# Targets: "web" (Django + Gunicorn) and "nginx" (built React app + proxy).
+# Base images are multi-arch, so this builds on linux/amd64 and linux/arm64
+# (Oracle Ampere VPS).
+
+ARG PYTHON_VERSION=3.12
+ARG NODE_VERSION=22
+ARG NGINX_VERSION=1.27
+
+# ---------------------------------------------------------------- frontend
+FROM node:${NODE_VERSION}-bookworm-slim AS frontend-build
+WORKDIR /frontend
+COPY frontend/package.json frontend/package-lock.json ./
+RUN npm ci --no-audit --no-fund
+COPY frontend/ ./
+# Same-origin API behind nginx. A real env var outranks any .env file.
+ARG VITE_API_BASE_URL=/api
+ENV VITE_API_BASE_URL=${VITE_API_BASE_URL}
+RUN npm run build
+
+# ---------------------------------------------------------------- web
+FROM python:${PYTHON_VERSION}-slim-bookworm AS web
+
+ENV PYTHONDONTWRITEBYTECODE=1 \
+    PYTHONUNBUFFERED=1 \
+    PIP_NO_CACHE_DIR=1 \
+    PIP_DISABLE_PIP_VERSION_CHECK=1
+
+# Invoice PDFs are drawn by ReportLab/PyMuPDF (binary wheels); psycopg2-binary
+# bundles libpq. DejaVu Sans has the rupee sign if a TTF is registered later.
+RUN apt-get update \
+    && apt-get install -y --no-install-recommends fonts-dejavu-core \
+    && rm -rf /var/lib/apt/lists/*
+
+RUN groupadd --system --gid 10001 stockbill \
+    && useradd --system --uid 10001 --gid stockbill --home-dir /app --shell /usr/sbin/nologin stockbill
+
+WORKDIR /app
+COPY requirements.txt requirements-prod.txt ./
+RUN pip install -r requirements-prod.txt
+
+COPY divya_enterprises ./divya_enterprises
+COPY docker/web-entrypoint.sh /usr/local/bin/web-entrypoint.sh
+
+ENV DJANGO_SETTINGS_MODULE=divya_enterprises.settings_production \
+    STATIC_ROOT=/app/staticfiles \
+    MEDIA_ROOT=/app/media \
+    GUNICORN_WORKERS=3 \
+    GUNICORN_TIMEOUT=60
+
+# Collect once at build time so the image is complete on its own; the
+# entrypoint collects again into the shared volume on every start. The
+# settings refuse to load without real values, so throwaway ones are given
+# for this step only and are not kept in the image.
+RUN cd /app/divya_enterprises \
+    && SECRET_KEY=collectstatic-build-only-not-a-real-secret-0123456789 \
+       ALLOWED_HOSTS=build DB_NAME=build DB_USER=build DB_PASSWORD=build \
+       python manage.py collectstatic --noinput \
+    && mkdir -p /app/media \
+    && chmod +x /usr/local/bin/web-entrypoint.sh \
+    && chown -R stockbill:stockbill /app/staticfiles /app/media
+
+WORKDIR /app/divya_enterprises
+USER stockbill
+EXPOSE 8000
+
+ENTRYPOINT ["/usr/local/bin/web-entrypoint.sh"]
+CMD ["sh", "-c", "exec gunicorn divya_enterprises.wsgi:application --bind 0.0.0.0:8000 --workers ${GUNICORN_WORKERS} --timeout ${GUNICORN_TIMEOUT} --access-logfile - --error-logfile -"]
+
+# ---------------------------------------------------------------- nginx
+FROM nginx:${NGINX_VERSION}-alpine AS nginx
+RUN rm -f /etc/nginx/conf.d/default.conf
+COPY nginx/nginx.conf /etc/nginx/conf.d/stockbill.conf
+# Shared locations, included by both listeners (outside conf.d on purpose).
+COPY nginx/locations.conf /etc/nginx/stockbill/locations.conf
+COPY --from=frontend-build /frontend/dist /usr/share/nginx/html

@@ -1,7 +1,35 @@
+# Keep build contexts small and free of secrets and business data.
 .git
+.claude
+.agents
 .venv
-frontend/node_modules
+venv
+.pytest_cache
+.ruff_cache
+**/__pycache__
+**/*.pyc
+**/node_modules
 frontend/dist
-__pycache__
-*.pyc
+graphify-out
+
+# Secrets: real env files never enter an image (frontend/.env would also
+# override the production API base at build time).
 .env
+.env.*
+**/.env
+**/.env.*
+!frontend/.env.example
+
+# Business data, dumps and local artefacts
+data
+backups
+branding
+*.dump
+*.backup
+*.sql
+*.csv
+**/*.pdf
+**/sample_*.png
+divya_enterprises/pre_cleanup_backup.json
+divya_enterprises/pre_cleanup_products_snapshot.json
+divya_enterprises/staticfiles

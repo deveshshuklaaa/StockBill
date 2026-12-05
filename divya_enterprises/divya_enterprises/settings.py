@@ -117,11 +117,25 @@ DEFAULT_AUTO_FIELD = "django.db.models.BigAutoField"
 
 AUTH_USER_MODEL = "accounts.User"
 
+# Django admin at /admin/. On here; settings_production turns it off unless
+# ENABLE_DJANGO_ADMIN=True.
+ENABLE_DJANGO_ADMIN = True
+
+# Key login throttling on Cloudflare's CF-Connecting-IP header. Only safe
+# behind the Cloudflare tunnel with nginx/nginx.conf, which strips the
+# header on every other path (accounts/throttling.py).
+TRUST_CF_CONNECTING_IP = os.getenv("TRUST_CF_CONNECTING_IP", "False").strip().lower() == "true"
+
 REST_FRAMEWORK = {
     "DEFAULT_AUTHENTICATION_CLASSES": [
         "rest_framework.authentication.SessionAuthentication",
         "rest_framework.authentication.TokenAuthentication",
     ],
+    # Login attempts per client address, e.g. "5/min". Unset = no throttle
+    # (development, tests); settings_production defaults it to 5/min.
+    "DEFAULT_THROTTLE_RATES": {
+        "login": os.getenv("LOGIN_THROTTLE_RATE") or None,
+    },
     "DEFAULT_PERMISSION_CLASSES": [
         "rest_framework.permissions.IsAuthenticated",
     ],
