@@ -13,6 +13,7 @@ import { useUnsavedChanges } from '../hooks/useUnsavedChanges'
 import { formatNetWeight, formatQuantityWithUnit, formatStockWithBoxes, masterBoxSize } from '../utils/format'
 import { sortProductsByMrpForSameName } from '../utils/productSearch'
 import { formatRoundOff, roundOffInvoiceTotal } from '../utils/roundOff'
+import { applyCustomerRates, calculateLine, customerRateFor, invoiceTotals, lineItemsPayload, newInvoiceLine, pricingMapFrom } from '../utils/invoiceLines'
 
 const WALK_IN = { id: null, name: 'Walk-in (no account)', customer_type: 'B2C' }
 
@@ -32,25 +33,6 @@ function variantSummary(product) {
   if (product.sku) parts.push(`SKU: ${product.sku}`)
   if (product.category_name) parts.push(product.category_name)
   return parts.join(' · ')
-}
-
-function calculateLine(line, taxMode) {
-  const quantity = Number(line.quantity) || 0
-  const factor = Number(line.conversionFactor) || 1
-  const baseQty = quantity * factor
-  const rate = Number(line.rate_charged) || 0
-  const discount = Number(line.discount_amount) || 0
-  const taxRate = Number(line.tax_rate) || 0
-
-  const gross = baseQty * rate
-  const net = gross - discount
-  let taxable = net
-  let tax = net * taxRate / 100
-  if (taxMode === 'inclusive') {
-    taxable = net / (1 + taxRate / 100)
-    tax = net - taxable
-  }
-  return { subtotal: gross, discount, taxable, tax, total: taxable + tax, baseQty }
 }
 
 function makeInvoiceSnapshot({ customer, paymentType, taxMode, placeOfSupply, notes, lines, amendReason, sourceWarehouse }) {
@@ -345,51 +327,17 @@ export default function NewInvoicePage() {
 
     fetchCustomerMRPPricing(customer.id)
       .then((data) => {
-        const map = {}
-        ;(data?.pricing || []).forEach((p) => {
-          if (p.is_active) {
-            map[Number(p.mrp).toFixed(2)] = Number(p.rate_per_piece)
-          }
-        })
+        const map = pricingMapFrom(data)
         setCustomerPricingMap(map)
         // Refresh rates for lines that haven't been manually overridden
-        setLines((currentLines) =>
-          currentLines.map((line) => {
-            if (line.isManualRate) return line
-            const mrpKey =
-              line.productData?.mrp != null
-                ? Number(line.productData.mrp).toFixed(2)
-                : null
-            if (mrpKey && map[mrpKey] !== undefined) {
-              return {
-                ...line,
-                rate_charged: map[mrpKey],
-                hasCustomerPrice: true,
-              }
-            }
-            return {
-              ...line,
-              rate_charged: '',
-              hasCustomerPrice: false,
-            }
-          })
-        )
+        setLines((currentLines) => applyCustomerRates(currentLines, map))
       })
       .catch(() => setCustomerPricingMap({}))
   }, [customer]) // eslint-disable-line react-hooks/exhaustive-deps
 
   const filteredCustomers = customers.slice(0, 8)
 
-  const totals = useMemo(() => lines.reduce((result, line) => {
-    const calculated = calculateLine(line, taxMode)
-    result.subtotal += calculated.subtotal
-    result.discount += calculated.discount
-    result.taxable += calculated.taxable
-    result.tax += calculated.tax
-    result.total += calculated.total
-    result.taxBySlab[line.tax_rate] = (result.taxBySlab[line.tax_rate] || 0) + calculated.tax
-    return result
-  }, { subtotal: 0, discount: 0, taxable: 0, tax: 0, total: 0, taxBySlab: {} }), [lines, taxMode])
+  const totals = useMemo(() => invoiceTotals(lines, taxMode), [lines, taxMode])
   const rounded = roundOffInvoiceTotal(totals.total, roundOffEnabled)
   // Setting off: the estimate is shown exactly as before.
   const grandTotal = roundOffEnabled ? rounded.total : totals.total
@@ -435,29 +383,8 @@ export default function NewInvoicePage() {
       updateLine(existing.key, 'quantity', Number(existing.quantity || 0) + 1)
     } else {
       targetKey = product.id
-      const mrpKey = product.mrp != null ? Number(product.mrp).toFixed(2) : null
-      const customerRate =
-        customer?.id && mrpKey && customerPricingMap[mrpKey] !== undefined
-          ? customerPricingMap[mrpKey]
-          : null
-      const hasCustomerPrice = customerRate !== null
-
-      setLines([
-        ...lines,
-        {
-          key: product.id,
-          product: product.id,
-          productData: product,
-          quantity: 1,
-          salesUnit: 'piece',
-          conversionFactor: 1,
-          rate_charged: hasCustomerPrice ? customerRate : '',
-          hasCustomerPrice,
-          isManualRate: false,
-          discount_amount: 0,
-          tax_rate: Number(product.tax_rate) || 0,
-        },
-      ])
+      const customerRate = customer?.id ? customerRateFor(product, customerPricingMap) : null
+      setLines([...lines, newInvoiceLine(product, customerRate)])
     }
     pendingFocusRef.current = { key: targetKey, field: 'unit' }
     setProductSearch('')
@@ -559,15 +486,7 @@ export default function NewInvoicePage() {
       throw new Error('A correction reason is required before submitting.')
     }
 
-    const lineItems = lines.map((line) => ({
-      product: line.product,
-      quantity: Number(line.quantity),
-      sales_unit_name: line.salesUnit,
-      conversion_factor: Number(line.conversionFactor),
-      rate_charged: Number(line.rate_charged),
-      discount_amount: Number(line.discount_amount || 0),
-      tax_rate: line.tax_rate,
-    }))
+    const lineItems = lineItemsPayload(lines)
 
     try {
       if (isEditMode) {
@@ -647,16 +566,7 @@ export default function NewInvoicePage() {
       setSubmitting(true)
     }
 
-    const lineItems = lines.map((line) => ({
-      product: line.product,
-      quantity: Number(line.quantity),
-      sales_unit_name: line.salesUnit,
-      conversion_factor: Number(line.conversionFactor),
-      // rate_charged is ALWAYS per base unit/piece
-      rate_charged: Number(line.rate_charged),
-      discount_amount: Number(line.discount_amount || 0),
-      tax_rate: line.tax_rate,
-    }))
+    const lineItems = lineItemsPayload(lines)
 
     try {
       if (isEditMode) {
