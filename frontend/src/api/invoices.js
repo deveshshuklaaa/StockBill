@@ -136,3 +136,12 @@ export async function createCreditNote(payload) {
   return data
 }
 
+
+// Create an invoice: posted straight away (deducts stock), or as a draft.
+// Same endpoints and Idempotency-Key header as the desktop New Invoice page.
+export async function createInvoice(payload, { draft = false } = {}) {
+  const idempotencyKey = `invoice-${Date.now()}-${Math.random().toString(36).slice(2, 10)}`
+  const url = draft ? '/invoices/drafts/' : '/invoices/'
+  const { data } = await api.post(url, payload, { headers: { 'Idempotency-Key': idempotencyKey } })
+  return data
+}

@@ -1,6 +1,15 @@
 import { lazy, Suspense } from 'react'
 import { BrowserRouter, Navigate, Route, Routes } from 'react-router-dom'
-import AppShell from './components/AppShell'
+import {
+  MobileCustomerDetail,
+  MobileCustomers,
+  MobileHome,
+  MobileOrders,
+  MobileStock,
+  NewInvoiceRoute,
+  Responsive,
+  ResponsiveShell,
+} from './mobile/Responsive'
 import EnvironmentBanner from './components/EnvironmentBanner'
 import ProtectedRoute from './components/ProtectedRoute'
 import { AuthProvider } from './context/AuthContext'
@@ -69,9 +78,10 @@ function App() {
               }
             />
             <Route element={<ProtectedRoute />}>
-              <Route element={<AppShell />}>
+              {/* Desktop sidebar layout, or the mobile shell at phone widths (mobile/Responsive.jsx). */}
+              <Route element={<ResponsiveShell />}>
                 <Route path="/" element={<Navigate to="/dashboard" replace />} />
-                <Route path="/dashboard" element={<DashboardPage />} />
+                <Route path="/dashboard" element={<Responsive desktop={<DashboardPage />} mobile={<MobileHome />} />} />
                 <Route path="/reports/sales" element={<SalesReportPage />} />
                 <Route path="/reports/sales-gst" element={<SalesGstReportPage />} />
                 <Route path="/reports/purchases" element={<PurchaseReportPage />} />
@@ -85,9 +95,9 @@ function App() {
                 <Route path="/products" element={<ProductsPage />} />
                 <Route path="/products/:id/edit" element={<EditProductPage />} />
                 <Route path="/catalogue" element={<CataloguePage />} />
-                <Route path="/customers" element={<CustomersPage />} />
-                <Route path="/customers/:id" element={<CustomerDetailPage />} />
-                <Route path="/inventory" element={<InventoryPage />} />
+                <Route path="/customers" element={<Responsive desktop={<CustomersPage />} mobile={<MobileCustomers />} />} />
+                <Route path="/customers/:id" element={<Responsive desktop={<CustomerDetailPage />} mobile={<MobileCustomerDetail />} />} />
+                <Route path="/inventory" element={<Responsive desktop={<InventoryPage />} mobile={<MobileStock />} />} />
                 <Route path="/inventory/:productId" element={<ProductStockDetailPage />} />
                 <Route path="/inventory/adjustments" element={<StockAdjustmentsPage />} />
                 <Route path="/inventory/adjustments/new" element={<NewStockAdjustmentPage />} />
@@ -109,8 +119,8 @@ function App() {
                 <Route path="/settings/business" element={<BusinessProfilePage />} />
                 <Route path="/settings/taxes" element={<TaxConfigurationPage />} />
                 <Route path="/audit-logs" element={<AuditLogsPage />} />
-                <Route path="/invoices" element={<InvoicesPage />} />
-                <Route path="/invoices/new" element={<NewInvoicePage />} />
+                <Route path="/invoices" element={<Responsive desktop={<InvoicesPage />} mobile={<MobileOrders />} />} />
+                <Route path="/invoices/new" element={<NewInvoiceRoute desktop={<NewInvoicePage />} />} />
                 <Route path="/invoices/:id" element={<InvoiceDetailPage />} />
                 <Route path="*" element={<Navigate to="/dashboard" replace />} />
               </Route>
