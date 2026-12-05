@@ -21,7 +21,9 @@ describe('EnvironmentBanner', () => {
     const bar = await screen.findByRole('status', { name: 'Environment' })
     expect(bar).toHaveTextContent('DEVELOPMENT — test data · stockbill@localhost:5450')
     expect(bar).toHaveClass('env-banner')
-    expect(document.documentElement).toHaveClass(BANNER_CLASS)
+    // The page-offset class is added by the banner's own effect, which can
+    // run a tick after the bar first appears.
+    await waitFor(() => expect(document.documentElement).toHaveClass(BANNER_CLASS))
     expect(spy).toHaveBeenCalledTimes(1)
   })
 
