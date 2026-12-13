@@ -133,9 +133,9 @@ class Command(BaseCommand):
         User = get_user_model()
         user, created = User.objects.get_or_create(
             username=DEMO_USERNAME,
-            # Admin so testers see the dashboard and every report. The password is
-            # public, so the demo DB is disposable: reseed it if it is vandalised.
-            defaults={"first_name": "Demo", "last_name": "User", "role": User.ROLE_ADMIN},
+            # Staff, never admin: the password is public, and admins can manage
+            # users (including the real admin account).
+            defaults={"first_name": "Demo", "last_name": "User", "role": User.ROLE_STAFF},
         )
         if created:
             user.set_password(DEMO_PASSWORD)
