@@ -36,6 +36,10 @@ const NAV_GROUPS = [
   ] },
   { label: 'Insights', admin: true, items: [
     { to: '/insights', label: 'Sales trends', icon: 'chart', admin: true },
+    { to: '/insights/margins', label: 'Margins', icon: 'rupee', admin: true },
+    { to: '/insights/top-movers', label: 'Top movers', icon: 'chart', admin: true },
+    { to: '/insights/receivables', label: 'Receivables', icon: 'users', admin: true },
+    { to: '/insights/dead-stock', label: 'Dead stock', icon: 'box', admin: true },
   ] },
   { label: 'Catalogue', items: [
     { to: '/products', label: 'Products', icon: 'box' },

@@ -36,10 +36,9 @@ def parse_warehouse(value):
     return warehouse
 
 
-def parse_sales_trend_params(query_params):
-    """Return (from_date, to_date, granularity, warehouse_or_None)."""
+def _parse_window(query_params, default_days):
     today = timezone.localdate()
-    from_date = parse_date(query_params.get("from"), "from") or today - timedelta(days=89)
+    from_date = parse_date(query_params.get("from"), "from") or today - timedelta(days=default_days)
     to_date = parse_date(query_params.get("to"), "to") or today
     min_date = MIN_DATE
     max_date = today + timedelta(days=MAX_FUTURE_DAYS)
@@ -50,7 +49,12 @@ def parse_sales_trend_params(query_params):
             )
     if from_date > to_date:
         raise ValueError("from must be on or before to.")
+    return from_date, to_date
 
+
+def parse_sales_trend_params(query_params):
+    """Return (from_date, to_date, granularity, warehouse_or_None)."""
+    from_date, to_date = _parse_window(query_params, 89)
     span_days = (to_date - from_date).days + 1
     granularity = query_params.get("granularity")
     if not granularity:
@@ -64,3 +68,37 @@ def parse_sales_trend_params(query_params):
 
     warehouse = parse_warehouse(query_params.get("warehouse"))
     return from_date, to_date, granularity, warehouse
+
+
+def _choice(query_params, name, allowed, default):
+    value = query_params.get(name)
+    if value is None:
+        return default
+    if value not in allowed:
+        raise ValueError(f"{name} must be one of: {', '.join(allowed)}.")
+    return value
+
+
+def parse_margins_params(query_params):
+    """Return (from_date, to_date, by, sort, warehouse_or_None)."""
+    from_date, to_date = _parse_window(query_params, 29)
+    by = _choice(query_params, "by", ("product", "customer", "category"), "product")
+    sort = _choice(query_params, "sort", ("margin", "margin_pct", "revenue"), "margin")
+    return from_date, to_date, by, sort, parse_warehouse(query_params.get("warehouse"))
+
+
+def parse_top_movers_params(query_params):
+    """Return (from_date, to_date, metric, limit, warehouse_or_None)."""
+    from_date, to_date = _parse_window(query_params, 29)
+    metric = _choice(query_params, "metric", ("revenue", "qty", "margin"), "revenue")
+    raw_limit = query_params.get("limit")
+    if raw_limit is None:
+        limit = 20
+    else:
+        try:
+            limit = int(raw_limit)
+        except (TypeError, ValueError):
+            raise ValueError("limit must be an integer between 1 and 100.")
+        if not 1 <= limit <= 100:
+            raise ValueError("limit must be an integer between 1 and 100.")
+    return from_date, to_date, metric, limit, parse_warehouse(query_params.get("warehouse"))

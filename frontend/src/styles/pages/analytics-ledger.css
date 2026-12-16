@@ -1,0 +1,11 @@
+/* Receivables and dead-stock pages. Colours come from tokens.css only. */
+.ledger-page { min-width: 0; }
+.ledger-page .table-frame { min-width: 0; overflow: hidden; }
+.ledger-table th.num, .ledger-table td.num { text-align: right; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.ledger-warm { color: var(--status-warning-text); }
+.ledger-hot { color: var(--color-danger); }
+.ledger-note { color: var(--color-text-muted); font-size: var(--fs-sm); margin: var(--sp-2) 0 0; }
+.ledger-check-warn { color: var(--color-danger); font-weight: 600; margin: var(--sp-3) 0 0; }
+.ledger-check-ok { color: var(--color-text-muted); margin: var(--sp-3) 0 0; }
+.ledger-filters { display: flex; flex-wrap: wrap; gap: var(--sp-3); align-items: flex-end; margin-bottom: var(--sp-4); }
+.ledger-section-title { margin: var(--sp-5) 0 var(--sp-2); font-size: var(--fs-md, 1rem); }

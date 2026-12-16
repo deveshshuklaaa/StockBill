@@ -17,7 +17,9 @@ export function formatPeriod(iso, granularity) {
 }
 
 export function money(value) {
-  return `₹${Number(value || 0).toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`
+  const n = Number(value || 0)
+  const text = Math.abs(n).toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })
+  return `${n < 0 ? '−' : ''}₹${text}`
 }
 
 // Compact rupees for the y-axis: ₹1.2Cr / ₹1.2L / ₹15k / ₹900.
@@ -25,10 +27,11 @@ export function compactMoney(value) {
   const n = Number(value || 0)
   const abs = Math.abs(n)
   const trim = (x) => String(Number(x.toFixed(1)))
-  if (abs >= 1e7) return `₹${trim(n / 1e7)}Cr`
-  if (abs >= 1e5) return `₹${trim(n / 1e5)}L`
-  if (abs >= 1e3) return `₹${trim(n / 1e3)}k`
-  return `₹${trim(n)}`
+  const sign = n < 0 ? '−' : ''
+  if (abs >= 1e7) return `${sign}₹${trim(abs / 1e7)}Cr`
+  if (abs >= 1e5) return `${sign}₹${trim(abs / 1e5)}L`
+  if (abs >= 1e3) return `${sign}₹${trim(abs / 1e3)}k`
+  return `${sign}₹${trim(abs)}`
 }
 
 // Recharts needs concrete colours, so read the design tokens at render time.

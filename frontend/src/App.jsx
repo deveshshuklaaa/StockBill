@@ -68,6 +68,10 @@ const TopProductsReportPage = lazy(() => import('./pages/reports/TopProductsRepo
 
 // Insights (admin only)
 const InsightsPage = lazy(() => import('./pages/analytics/InsightsPage'))
+const MarginsPage = lazy(() => import('./pages/analytics/MarginsPage'))
+const TopMoversPage = lazy(() => import('./pages/analytics/TopMoversPage'))
+const ReceivablesPage = lazy(() => import('./pages/analytics/ReceivablesPage'))
+const DeadStockPage = lazy(() => import('./pages/analytics/DeadStockPage'))
 
 function App() {
   return (
@@ -109,6 +113,10 @@ function App() {
                 <Route path="/reports/top-products" element={<TopProductsReportPage />} />
                 <Route element={<AdminRoute />}>
                   <Route path="/insights" element={<InsightsPage />} />
+                  <Route path="/insights/margins" element={<MarginsPage />} />
+                  <Route path="/insights/top-movers" element={<TopMoversPage />} />
+                  <Route path="/insights/receivables" element={<ReceivablesPage />} />
+                  <Route path="/insights/dead-stock" element={<DeadStockPage />} />
                 </Route>
                 <Route path="/products" element={<ProductsPage />} />
                 <Route path="/products/:id/edit" element={<EditProductPage />} />

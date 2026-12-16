@@ -78,3 +78,149 @@ in ascending order, with empty buckets zero-filled. `period` is the bucket's sta
 
 Reconciliation (must hold, and is tested): for the same `from`/`to` with no warehouse filter,
 `totals.taxable` equals `/api/reports/profit/` `taxable_sales_revenue`.
+
+---
+
+# Phase 1 endpoints (all admin-only: `IsAdminUser`)
+
+## Shared margin basis (margins, top-movers)
+Same line set and credit-note rule as sales-trend: POSTED invoices with `invoice_date` in
+`[from, to]`, an optional `warehouse` filter with the same null = default rule, and credit notes
+reversed against the original line. Per line `L`:
+- `revenue` = `L.taxable_value_snapshot` − Σ (`CN.line_total` − `CN.tax_amount`). This is **tax-exclusive**.
+- `cogs` = `L.cogs_amount` − Σ `CN.quantity` × `L.cost_price_snapshot`
+- `qty` = `L.quantity` − Σ `CN.quantity`
+- `margin` = `revenue` − `cogs`
+- `margin_pct` = `margin / revenue × 100`, or `null` when revenue is 0. This is **gross margin on sales**.
+- `markup_pct` = `margin / cogs × 100`, or `null` when cogs is 0. This is margin on cost, the basis
+  `/api/reports/profit/` calls `gross_margin_percent`.
+Percentages are strings with 1 decimal (`"23.4"`).
+Reconciliation (tested): with no warehouse filter, Σ `revenue` equals `/api/reports/profit/`
+`taxable_sales_revenue` and Σ `cogs` equals its `taxable_cogs`.
+Common params: `from`/`to` (default today − 29 .. today, with the same window and bounds rules as
+sales-trend) and `warehouse`.
+
+## GET /api/analytics/margins/
+Extra params: `by` = `product` (default) | `customer` | `category`; `sort` = `margin` (default) |
+`margin_pct` | `revenue`. Sorting is always descending, with ties broken by `key.name` ascending.
+`category` means `Product.catalogue_category`. When it is null, `key` is `{"id": null, "name": "Uncategorised"}`.
+Rows with revenue = 0 and cogs = 0 are omitted. With `by=customer`, invoices that have no customer
+are grouped as `{"id": null, "name": "Walk-in customer"}`. A `by`, `sort`, `metric` or `limit`
+that is present but empty returns 400. For `metric=qty`, `value` and `total` are 3-decimal
+quantity strings.
+200:
+```json
+{"from":"…","to":"…","by":"product","sort":"margin","warehouse":null,
+ "rows":[{"key":{"id":12,"name":"Widget"},"revenue":"…","cogs":"…","margin":"…",
+          "margin_pct":"23.4","markup_pct":"30.6","qty":"…"}],
+ "totals":{"revenue":"…","cogs":"…","margin":"…","margin_pct":"…","markup_pct":"…"}}
+```
+`totals` covers all rows, not just the visible ones. There is no pagination: one row per
+product, customer or category, which is bounded by the catalogue size.
+
+## GET /api/analytics/top-movers/
+Extra params: `metric` = `revenue` (default) | `qty` | `margin`; `limit` int 1..100 (default 20).
+Products are ranked by `metric` descending, with ties broken by product name.
+- `share_pct` = this product's value ÷ the sum of the metric over **all products with value > 0**, × 100.
+- `cumulative_pct` = running Σ `share_pct` in rank order (the Pareto line).
+- Products with value ≤ 0 are listed after the positive ones only if `limit` allows. Their
+  `share_pct` and `cumulative_pct` are `null`.
+- `pareto.items_for_80pct` = the smallest number of top products whose cumulative share reaches
+  80%, computed over all positive products, not just `limit`. `pareto.total_items` = the count of
+  products with value > 0.
+- `qty` sums `InvoiceLineItem.quantity`, which mixes units across products. The UI must say so
+  for the qty metric.
+200:
+```json
+{"from":"…","to":"…","metric":"revenue","limit":20,"warehouse":null,
+ "rows":[{"rank":1,"product":{"id":12,"name":"Widget"},"value":"…","revenue":"…","qty":"…",
+          "margin":"…","share_pct":"18.2","cumulative_pct":"18.2"}],
+ "total":"…","pareto":{"items_for_80pct":7,"total_items":41},
+ "enough_data": true}
+```
+`enough_data` = at least 3 products have value > 0.
+
+## GET /api/analytics/receivables-aging/
+Point-in-time as of today (`timezone.localdate()`). No date or warehouse filter. Extra param:
+`dso_days` int 30..365 (default 90).
+
+Open items per customer, built so their sum equals `Customer.outstanding_balance` exactly:
+- Debit items, each with a date:
+  - **opening**: `Customer.opening_balance`, undated, always the oldest
+  - **invoice**: each POSTED invoice, valued at `total_amount` − Σ its payments + Σ reversals of
+    those payments − Σ credit notes whose `original_invoice` is it. A negative value becomes a
+    credit item instead.
+  - **debit note**: `amount`, dated `created_at` local date
+  - **reversal**: a reversal of a payment that is not linked to a POSTED invoice, dated `created_at` local date
+- Credit items: payments not linked to a POSTED invoice (`invoice` null or not POSTED), credit
+  notes on non-POSTED invoices, and negative invoice values.
+- Clarifications from implementation:
+  - A payment reduces an invoice only when the invoice is POSTED **and** belongs to the
+    payment's customer. Otherwise the payment is an on-account credit for its own customer,
+    which mirrors how `outstanding_balance` attributes payments.
+  - A **negative opening balance** is a credit item.
+  - Rows with a null customer are ignored, as they are in `outstanding_balance`.
+- Credits are applied **oldest debit first (FIFO)**. What remains is aged by its date:
+  - `age_days` = today − date
+  - buckets `0-30`, `31-60`, `61-90` and `90+` (91 days and over); opening stays in its own
+    `opening` column
+- If credits exceed debits, the customer has an **advance**. It is reported as `advance` (a
+  positive number) and the customer is left out of the buckets.
+- `overdue` = the remaining amount of dated items older than `Customer.credit_days`, but only
+  when `credit_days > 0`; otherwise `null`. The UI labels this as using the customer's *current*
+  credit terms.
+- Implementation note: open-item amounts per invoice, customer and note are aggregated in the
+  DB; only the FIFO walk runs in Python, over open items. That is an allowed exception to "no
+  Python loops".
+
+DSO = Σ customer `total` (positive balances) ÷ credit sales in the last `dso_days` days ×
+`dso_days`, to 1 decimal. Credit sales = POSTED `payment_type="credit"` invoices dated in
+`(today − dso_days, today]`, at `total_amount` − Σ credit notes on them. When credit sales are 0,
+`dso.value` is null.
+
+200:
+```json
+{"as_of":"2026-12-17",
+ "buckets":[{"key":"opening","amount":"…"},{"key":"0-30","amount":"…"},{"key":"31-60","amount":"…"},
+            {"key":"61-90","amount":"…"},{"key":"90+","amount":"…"}],
+ "total_outstanding":"…","total_overdue":"…","advances":"…",
+ "customers":[{"id":5,"name":"Sharma Traders","credit_limit":"…","credit_days":30,
+   "opening":"…","b0_30":"…","b31_60":"…","b61_90":"…","b90_plus":"…","total":"…",
+   "overdue":"…"|null,"oldest_open_date":"2026-08-02"|null,"over_limit":true}],
+ "dso":{"days":90,"value":"41.3"|null,"credit_sales":"…"},
+ "check":{"customer_balance_total":"…","aging_net_total":"…","difference":"0.00"}}
+```
+- `customers` lists only customers with `total > 0`, sorted by `total` descending.
+- `over_limit` = `credit_limit > 0` and `total > credit_limit`.
+- `check.aging_net_total` = `total_outstanding` − `advances`, and must equal
+  `customer_balance_total` = Σ `Customer.outstanding_balance` over all customers (tested).
+
+## GET /api/analytics/dead-stock/
+Extra params: `days` int 7..730 (default 90) and `warehouse`. Without `warehouse`, only
+**sellable** warehouses (`Warehouse.is_sellable=True`) count; with it, only that warehouse.
+- Stock per product = Σ `InventoryBalance.quantity_on_hand` over those warehouses, and value =
+  Σ `quantity_on_hand × average_cost`. Products with no InventoryBalance rows (legacy) are
+  ignored, and the response says so in `notes`.
+- `last_sold` = max `invoice_date` over the product's POSTED invoice lines, all time, warehouse
+  filter applied, or null if never sold.
+- `stocked_since` = the local date of the earliest `StockLedger.created_at` for the product
+  (warehouse filter applied).
+- A product is **dead** when quantity > 0, `last_sold` is null or earlier than today − `days`,
+  and `stocked_since` is on or before today − `days`. Products stocked more recently are too new
+  to judge. A product with no StockLedger rows at all can't be dated and is excluded; `notes`
+  says so.
+- Percentages everywhere in analytics round **half-up** to 1 decimal. `items_for_80pct` compares
+  raw values (cumulative value × 100 ≥ total × 80), not summed rounded shares.
+- Sorted by `stock_value` descending.
+200:
+```json
+{"as_of":"…","days":90,"warehouse":null,
+ "rows":[{"product":{"id":3,"name":"…","category":"…"|null},"qty_on_hand":"…","stock_value":"…",
+          "last_sold":"2026-07-01"|null,"days_since_sale":169|null,"stocked_since":"2026-03-01"}],
+ "totals":{"count":4,"stock_value":"…","inventory_value":"…","share_pct":"12.5"|null},
+ "notes":["Products without warehouse balances are not included."]}
+```
+- `inventory_value` = the value of all stock in the same warehouse scope.
+- `share_pct` = dead `stock_value` ÷ `inventory_value` × 100, or null when there is no inventory.
+- Stockout frequency is **moved to Phase 3 (reorder)**: it needs a running ledger sum and is
+  about fast movers, not dead stock.
