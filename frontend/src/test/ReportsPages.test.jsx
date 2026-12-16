@@ -162,7 +162,7 @@ beforeEach(() => {
 describe('SalesReportPage', () => {
   it('renders backend totals verbatim without recalculation', async () => {
     vi.spyOn(reportsApi, 'fetchSalesReport').mockResolvedValue(SALES)
-    const customersSpy = vi.spyOn(customersApi, 'fetchCustomers').mockResolvedValue(customersList)
+    const customersSpy = vi.spyOn(customersApi, 'fetchAllCustomers').mockResolvedValue(customersList.results)
 
     mount(<SalesReportPage />)
 
@@ -171,7 +171,7 @@ describe('SalesReportPage', () => {
     expect(screen.getByText('₹76.00')).toBeInTheDocument()
     expect(screen.getByText('₹89.20')).toBeInTheDocument()
     expect(screen.getByText('₹35.40')).toBeInTheDocument()
-    expect(customersSpy).toHaveBeenCalledWith({ page: 1 })
+    expect(customersSpy).toHaveBeenCalled()
   })
 
   it('sends date, customer, and payment filters to the backend', async () => {
@@ -181,7 +181,7 @@ describe('SalesReportPage', () => {
       captured = params
       return SALES
     })
-    vi.spyOn(customersApi, 'fetchCustomers').mockResolvedValue(customersList)
+    vi.spyOn(customersApi, 'fetchAllCustomers').mockResolvedValue(customersList.results)
 
     mount(<SalesReportPage />)
     await screen.findByText('₹165.20')
@@ -210,7 +210,7 @@ describe('SalesReportPage', () => {
 describe('PurchaseReportPage', () => {
   it('renders totals and supplier breakdown', async () => {
     vi.spyOn(reportsApi, 'fetchPurchaseReport').mockResolvedValue(PURCHASES)
-    const suppliersSpy = vi.spyOn(suppliersApi, 'fetchSuppliers').mockResolvedValue(suppliersList)
+    const suppliersSpy = vi.spyOn(suppliersApi, 'fetchAllSuppliers').mockResolvedValue(suppliersList.results)
 
     mount(<PurchaseReportPage />)
 
@@ -221,7 +221,7 @@ describe('PurchaseReportPage', () => {
     // Alpha Traders appears in the dropdown and the breakdown table.
     expect(screen.getAllByText('Alpha Traders').length).toBeGreaterThan(0)
     expect(screen.getByText('Beta Distributors')).toBeInTheDocument()
-    expect(suppliersSpy).toHaveBeenCalledWith({ page: 1 })
+    expect(suppliersSpy).toHaveBeenCalled()
   })
 
   it('sends the supplier filter', async () => {
@@ -231,7 +231,7 @@ describe('PurchaseReportPage', () => {
       captured = params
       return PURCHASES
     })
-    vi.spyOn(suppliersApi, 'fetchSuppliers').mockResolvedValue(suppliersList)
+    vi.spyOn(suppliersApi, 'fetchAllSuppliers').mockResolvedValue(suppliersList.results)
 
     mount(<PurchaseReportPage />)
     await screen.findByText('₹1,180.00')

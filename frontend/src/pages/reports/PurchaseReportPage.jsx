@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react'
 import { apiErrorMessage } from '../../api/client'
-import { fetchSuppliers } from '../../api/suppliers'
+import { fetchAllSuppliers } from '../../api/suppliers'
 import { fetchPurchaseReport } from '../../api/reports'
 import StatusMessage from '../../components/StatusMessage'
 import ReportsShared from '../../components/ReportsShared'
@@ -19,7 +19,7 @@ export default function PurchaseReportPage() {
   const [supplierFilter, setSupplierFilter] = useState('')
 
   useEffect(() => {
-    fetchSuppliers({ page: 1 }).then((data) => setSuppliers(data.results || [])).catch(() => {})
+    fetchAllSuppliers().then(setSuppliers).catch(() => {})
   }, [])
 
   useEffect(() => {
