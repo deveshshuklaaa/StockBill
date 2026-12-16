@@ -1192,7 +1192,8 @@ class DashboardReportView(APIView):
 
         top_products = (
             _posted_invoice_lines(from_date, to_date)
-            .values("product_id", "product__name")
+            # Expose the name as product_name: the dashboard card reads that key.
+            .values("product_id", product_name=F("product__name"))
             .annotate(
                 total_quantity=Coalesce(Sum("base_quantity"), Value(ZERO_QTY), output_field=QUANTITY_FIELD),
                 total_revenue=Coalesce(Sum("taxable_value_snapshot"), Value(ZERO_MONEY), output_field=MONEY_FIELD),
