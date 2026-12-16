@@ -116,4 +116,19 @@ export function apiForbiddenMessage(error, forbiddenAction = 'perform this actio
   return apiErrorMessage(error)
 }
 
+// Walk a paginated list endpoint and return every row. For pickers that must
+// offer the full list (suppliers, customers, products). The server caps
+// page_size at 100; MAX_PAGES guards against a runaway loop.
+const MAX_PAGES = 50
+export async function fetchAllPages(fetchPage, params = {}) {
+  const all = []
+  for (let page = 1; page <= MAX_PAGES; page += 1) {
+    const data = await fetchPage({ ...params, page, page_size: 100 })
+    if (Array.isArray(data)) return data
+    all.push(...(data?.results || []))
+    if (!data?.next) break
+  }
+  return all
+}
+
 export default api

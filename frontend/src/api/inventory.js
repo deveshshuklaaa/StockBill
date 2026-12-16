@@ -1,4 +1,4 @@
-import api from './client'
+import api, { fetchAllPages } from './client'
 import { XLSX_TYPE, defaultExportName, saveBlobResponse } from './download'
 
 export function rows(data) { return Array.isArray(data) ? data : data?.results || [] }
@@ -29,8 +29,14 @@ export async function fetchProductInventory(productId) {
   return rows(data)
 }
 
-export async function fetchProducts({ page = 1, page_size = 200, is_active, search } = {}) {
-  const params = { page, page_size }
+// Every product matching the filters (all pages), for dropdowns.
+export function fetchAllProducts(params = {}) {
+  return fetchAllPages(fetchProducts, params)
+}
+
+export async function fetchProducts({ page = 1, page_size, is_active, search } = {}) {
+  const params = { page }
+  if (page_size) params.page_size = page_size
   if (is_active !== undefined) params.is_active = is_active
   if (search) params.search = search
   const { data } = await api.get('/products/', { params })

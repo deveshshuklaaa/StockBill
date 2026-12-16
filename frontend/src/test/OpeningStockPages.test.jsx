@@ -108,6 +108,7 @@ describe('Opening Stock Frontend Flow', () => {
       opening_value: '6816.00',
     })
     vi.spyOn(inventoryApi, 'fetchProducts').mockResolvedValue(SAMPLE_PRODUCTS)
+    vi.spyOn(inventoryApi, 'fetchAllProducts').mockResolvedValue(SAMPLE_PRODUCTS)
     vi.spyOn(warehousesApi, 'fetchWarehouses').mockResolvedValue(SAMPLE_WAREHOUSES)
 
     useAuth.mockReturnValue({

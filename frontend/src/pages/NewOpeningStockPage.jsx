@@ -6,7 +6,7 @@ import {
   fetchNextOpeningStockNumber,
   previewOpeningStock,
 } from '../api/openingStock'
-import { fetchProducts } from '../api/inventory'
+import { fetchAllProducts } from '../api/inventory'
 import { fetchWarehouses } from '../api/warehouses'
 import StatusMessage from '../components/StatusMessage'
 import { useAuth } from '../context/AuthContext'
@@ -65,8 +65,8 @@ export default function NewOpeningStockPage() {
 
   useEffect(() => {
     // Load products and active warehouses
-    fetchProducts({ page_size: 200, is_active: true })
-      .then((data) => setProducts(Array.isArray(data) ? data : data?.results || []))
+    fetchAllProducts({ is_active: true })
+      .then(setProducts)
       .catch(() => {})
 
     fetchWarehouses({ is_active: 'true' })

@@ -120,6 +120,7 @@ describe('Purchases List and Draft Reopen / Edit Flow', () => {
     vi.spyOn(suppliersApi, 'fetchSuppliers').mockResolvedValue({
       results: [SAMPLE_SUPPLIER],
     })
+    vi.spyOn(suppliersApi, 'fetchAllSuppliers').mockResolvedValue([SAMPLE_SUPPLIER])
     vi.spyOn(purchasesApi, 'fetchWarehouses').mockResolvedValue([
       { id: 1, name: 'Main Warehouse', code: 'MAIN' },
     ])

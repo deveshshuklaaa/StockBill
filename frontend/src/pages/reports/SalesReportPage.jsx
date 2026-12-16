@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react'
 import { apiErrorMessage } from '../../api/client'
-import { fetchCustomers } from '../../api/customers'
+import { fetchAllCustomers } from '../../api/customers'
 import { fetchSalesReport } from '../../api/reports'
 import StatusMessage from '../../components/StatusMessage'
 import ReportsShared, { useReportRange, startOfMonth, today } from '../../components/ReportsShared'
@@ -19,7 +19,7 @@ export default function SalesReportPage() {
   const [filters, setFilters] = useState({ customer: '', paymentType: '' })
 
   useEffect(() => {
-    fetchCustomers({ page: 1 }).then((data) => setCustomers(data.results || [])).catch(() => {})
+    fetchAllCustomers().then(setCustomers).catch(() => {})
   }, [])
 
   useEffect(() => {

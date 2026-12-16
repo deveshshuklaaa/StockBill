@@ -323,3 +323,18 @@ class DynamicAttributeFilterWithPaginationTests(ProductPaginationTestBase):
             ).value_number,
             Decimal("0.025"),
         )
+
+
+class PageSizeParamTests(ProductPaginationTestBase):
+    def test_page_size_param_is_honoured(self):
+        response = self.get("?page_size=50")
+        self.assertEqual(len(response.data["results"]), 50)
+        self.assertEqual(response.data["count"], 109)
+
+    def test_page_size_is_capped_at_100(self):
+        response = self.get("?page_size=500")
+        self.assertEqual(len(response.data["results"]), 100)
+        self.assertIsNotNone(response.data["next"])
+
+    def test_default_page_size_stays_25(self):
+        self.assertEqual(len(self.get().data["results"]), 25)
