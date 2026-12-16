@@ -142,17 +142,11 @@ export default function InvoiceDetailPage() {
     <div className="detail-toolbar">
       <Link className="btn btn-ghost" to="/invoices"><Icon name="arrow-left" /> Invoices</Link>
       <div className="detail-actions">
-        {isPosted && <>
-          <button type="button" className="btn btn-ghost" onClick={() => handlePrint('original')} disabled={Boolean(downloading)}>
-            <Icon name="print" /> {downloading === 'original' ? 'Preparing...' : 'Print Original'}
+        {isPosted && (
+          <button type="button" className="btn btn-ghost" onClick={() => handlePrint()} disabled={Boolean(downloading)}>
+            <Icon name="print" /> {downloading ? 'Preparing...' : 'Print invoice'}
           </button>
-          <button type="button" className="btn btn-ghost" onClick={() => handlePrint('duplicate')} disabled={Boolean(downloading)}>
-            <Icon name="print" /> {downloading === 'duplicate' ? 'Preparing...' : 'Print Duplicate'}
-          </button>
-          <button type="button" className="btn btn-ghost" onClick={() => handlePrint('reprint')} disabled={Boolean(downloading)}>
-            <Icon name="print" /> {downloading === 'reprint' ? 'Preparing...' : 'Reprint'}
-          </button>
-        </>}
+        )}
         {/* DRAFT: Edit, Post, and Delete buttons */}
         {invoice.state === 'DRAFT' && <>
           <Link id="edit-draft-btn" className="btn btn-secondary" to={`/invoices/new?edit=${id}`}><Icon name="edit" /> View / Edit draft</Link>

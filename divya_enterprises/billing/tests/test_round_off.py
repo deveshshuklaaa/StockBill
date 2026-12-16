@@ -19,7 +19,6 @@ from rest_framework.test import APIClient, APITestCase
 
 from billing.models import BusinessProfile, CreditNote, Invoice, Payment
 from billing.pdf_engine import amount_to_words, build_invoice_a5_pdf
-from billing.reports import get_sales_gst_report_data
 from billing.services import (
     _apply_round_off,
     amend_invoice,
@@ -265,25 +264,6 @@ class RoundOffServiceTests(APITestCase):
         with self.assertRaises(DatabaseError):
             with transaction.atomic():
                 CreditNote.objects.filter(pk=note.pk).update(round_off=D("0.00"))
-
-    # 10. Sales GST report: R.OFF column and reconciliation
-    def test_sales_gst_report_round_off_column_reconciles(self):
-        today = timezone.localdate()
-        a = self.invoice([self.chips_line()])                    # 107.10 -> 107.00 (-0.10)
-        b = self.invoice([self.rice_line("107.50")])             # 107.50 -> 108.00 (+0.50)
-        self.set_round_off(False)
-        c = self.invoice([self.chips_line()])                    # exact 107.10 (0.00)
-        data = get_sales_gst_report_data(today, today)
-        rows = {row["bill_no"]: row for row in data["rows"]}
-        for inv, bill_amt, r_off in [(a, "107.00", "-0.10"), (b, "108.00", "0.50"), (c, "107.10", "0.00")]:
-            inv.refresh_from_db()
-            row = rows[inv.invoice_number]
-            self.assertEqual((row["bill_amt"], row["r_off"]), (bill_amt, r_off))
-            self.assertEqual(D(row["bill_amt"]), D(row["taxable"]) + D(row["tax"]) + D(row["r_off"]))
-        totals = data["totals"]
-        self.assertEqual(D(totals["bill_amt"]), D(totals["taxable"]) + D(totals["tax"]) + D(totals["r_off"]))
-        self.assertEqual(totals["r_off"], "0.40")
-        self.assertEqual(totals["bill_amt"], "322.10")
 
     def test_sales_summary_net_sales_includes_round_off(self):
         a = self.invoice([self.chips_line()])

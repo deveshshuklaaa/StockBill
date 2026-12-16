@@ -3,7 +3,6 @@
 Permissions mirror the customer side exactly (billing.views):
 - PaymentListCreateView / PaymentDetailView: IsAuthenticated (staff and admin)
 - PaymentReverseView: IsAuthenticated + IsAdminUser
-- SalesGstReportExportView: IsStaffUser
 """
 
 from datetime import date
@@ -131,7 +130,7 @@ class SupplierLedgerView(APIView):
 
 
 class SupplierLedgerExportView(APIView):
-    """Printable supplier statement (.xlsx), mirroring SalesGstReportExportView."""
+    """Printable supplier statement (.xlsx)."""
 
     permission_classes = [IsStaffUser]
 

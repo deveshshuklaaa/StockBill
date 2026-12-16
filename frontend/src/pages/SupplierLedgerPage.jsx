@@ -12,7 +12,7 @@ import {
 } from '../api/supplierLedger'
 import StatusMessage from '../components/StatusMessage'
 import StockBillLogo from '../components/StockBillLogo'
-import { Field, Icon, Spinner, StatusBadge } from '../components/ui'
+import { ConfirmDialog, Field, Icon, Spinner, StatusBadge } from '../components/ui'
 import { useAuth } from '../context/AuthContext'
 import { dateNotFuture, positiveNumber } from '../utils/validators'
 import { formatDate } from '../utils/format'
@@ -174,21 +174,23 @@ export default function SupplierLedgerPage() {
       <div className="form-actions"><button type="submit" className="btn btn-primary" disabled={busy} aria-busy={busy || undefined}><Icon name="check" /> {busy ? 'Saving...' : 'Record payment'}</button></div>
     </form>
 
-    {reversing && <div className="record-form no-print">
-      <div className="form-heading"><div><p className="eyebrow">Reversal</p><h2>Reverse payment</h2></div></div>
-      <div className="form-grid form-grid-2">
-        <Field label="Amount (₹)" required error={reverseErrors.amount}>
-          <input id="reversal-amount" type="number" min="0.01" step="0.01" value={reversing.amount} onChange={(e) => setReversing({ ...reversing, amount: e.target.value })} placeholder="e.g. 5000.00" aria-label="Reversal amount" />
-        </Field>
-        <Field label="Reason" required error={reverseErrors.reason}>
-          <input id="reversal-reason" value={reversing.reason} onChange={(e) => { setReversing({ ...reversing, reason: e.target.value }); if (reverseErrors.reason) setReverseErrors((c) => ({ ...c, reason: '' })) }} placeholder="Why is this payment being reversed?" aria-label="Reversal reason" />
-        </Field>
-      </div>
-      <div className="form-actions">
-        <button type="button" className="btn btn-ghost" onClick={() => { setReversing(null); setReverseErrors({}) }}>Keep payment</button>
-        <button type="button" className="btn btn-danger" onClick={confirmReversal} disabled={busy} aria-busy={busy || undefined}>Reverse payment</button>
-      </div>
-    </div>}
+    {reversing && <ConfirmDialog
+      title="Reverse payment"
+      body="The original payment stays in history; the reversal is audited."
+      tone="danger"
+      cancelLabel="Keep payment"
+      confirmLabel={busy ? 'Reversing...' : 'Reverse payment'}
+      busy={busy}
+      onCancel={() => { setReversing(null); setReverseErrors({}) }}
+      onConfirm={confirmReversal}
+    >
+      <Field label="Amount (₹)" required error={reverseErrors.amount}>
+        <input id="reversal-amount" type="number" min="0.01" step="0.01" value={reversing.amount} onChange={(e) => setReversing({ ...reversing, amount: e.target.value })} placeholder="e.g. 5000.00" aria-label="Reversal amount" />
+      </Field>
+      <Field label="Reason" required error={reverseErrors.reason}>
+        <input id="reversal-reason" value={reversing.reason} onChange={(e) => { setReversing({ ...reversing, reason: e.target.value }); if (reverseErrors.reason) setReverseErrors((c) => ({ ...c, reason: '' })) }} placeholder="Why is this payment being reversed?" aria-label="Reversal reason" />
+      </Field>
+    </ConfirmDialog>}
 
     <div className="ledger-filters no-print">
       <label className="filter-field">From<input type="date" value={from} onChange={(e) => setFrom(e.target.value)} aria-label="From date" /></label>

@@ -117,3 +117,12 @@ export async function exportCustomerOutstandingXlsx(filters) {
 export function fetchAllCustomers(params = {}) {
   return fetchAllPages(fetchCustomers, params)
 }
+
+// Printable statement of account (.xlsx), mirroring exportSupplierStatement.
+export async function exportCustomerStatement(customerId, { from = '', to = '' } = {}) {
+  const params = {}
+  if (from) params.from = from
+  if (to) params.to = to
+  const response = await api.get(`/customers/${customerId}/statement/export/`, { params, responseType: 'blob' })
+  return saveBlobResponse(response, defaultExportName('customer-statement'), XLSX_TYPE)
+}

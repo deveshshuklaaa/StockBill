@@ -60,11 +60,11 @@
 .table-frame { background: var(--color-surface); border: 1px solid var(--color-border); border-radius: var(--r-lg); }
 .table-meta { min-height: 50px; padding: 0 var(--sp-5); border-bottom: 1px solid var(--color-border); display: flex; align-items: center; justify-content: space-between; gap: var(--sp-3); font: var(--fw-medium) var(--fs-xs) var(--font-mono); color: var(--color-text-muted); }
 .table-note { color: var(--color-text-subtle); }
-.table-scroll { overflow-x: auto; }
+.table-scroll { overflow-x: auto; min-width: 0; max-width: 100%; }
 .table-frame .table-scroll { max-height: 75vh; overflow: auto; }
 table { width: 100%; border-collapse: collapse; text-align: left; font-size: var(--fs-sm); }
-th { color: var(--color-text-muted); font: var(--fw-medium) var(--fs-xs) var(--font-mono); text-transform: uppercase; letter-spacing: .08em; white-space: nowrap; }
-th, td { padding: var(--sp-3) var(--sp-4); border-bottom: 1px solid var(--color-border); }
+th { color: var(--color-text-muted); font: var(--fw-medium) var(--fs-xs) var(--font-mono); text-transform: uppercase; letter-spacing: .08em; }
+th, td { padding: var(--sp-3); border-bottom: 1px solid var(--color-border); }
 .table-frame th { position: sticky; top: 0; z-index: var(--z-sticky); background: var(--color-surface-alt); }
 tbody tr:last-child td { border-bottom: 0; }
 tbody tr:hover { background: var(--color-surface-alt); }
@@ -171,6 +171,7 @@ input:disabled, select:disabled, textarea:disabled { background: var(--color-sur
 .ui-modal { width: min(440px, 100%); background: var(--color-surface); border-radius: var(--r-lg); padding: var(--sp-6); box-shadow: var(--shadow-lg); }
 .ui-modal-title { margin: 0; font-size: var(--fs-lg); font-weight: var(--fw-semibold); }
 .ui-modal-body { margin: var(--sp-3) 0 0; color: var(--color-text-muted); line-height: 1.5; }
+.ui-modal-content { margin-top: var(--sp-4); display: grid; gap: var(--sp-3); }
 .ui-modal-actions { display: flex; justify-content: flex-end; gap: var(--sp-2); margin-top: var(--sp-6); }
 
 /* ---------- Page header (PageHeader component) ---------- */
@@ -231,7 +232,6 @@ td.cell-nowrap { white-space: nowrap; }
    list's print group handles its own two-line layout. */
 td > .table-actions, td > .row-actions-end { flex-wrap: nowrap; white-space: nowrap; }
 td > .row-actions { flex-wrap: nowrap; white-space: nowrap; }
-td > .row-actions:has(.print-group) { flex-wrap: wrap; }
 
 /* Fixed-column form grids (2 or 3 across), stepping down on small screens. */
 .form-grid-2 { grid-template-columns: repeat(2, minmax(0, 1fr)); }
@@ -242,3 +242,10 @@ td > .row-actions:has(.print-group) { flex-wrap: wrap; }
 @media (max-width: 560px) {
   .form-grid-2, .form-grid-3 { grid-template-columns: minmax(0, 1fr); }
 }
+
+/* Compact in-table controls so wide lists fit at 1280px: name links wrap
+   instead of widening their column, and row buttons use slimmer padding. */
+td .btn-link { white-space: normal; text-align: left; justify-content: flex-start; }
+td > .table-actions, td > .row-actions, td > .row-actions-end { gap: var(--sp-1); }
+td > .table-actions .btn-sm, td > .row-actions .btn-sm, td > .row-actions-end .btn-sm { padding-inline: var(--sp-2); }
+td.party-name-cell { min-width: 9rem; }
