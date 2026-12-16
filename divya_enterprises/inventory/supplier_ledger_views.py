@@ -19,6 +19,7 @@ from rest_framework.response import Response
 from rest_framework.views import APIView
 
 from accounts.permissions import IsAdminUser, IsStaffUser
+from billing.xlsx_export import brand_workbook_bytes
 
 from .models import Supplier, SupplierPayment
 from .supplier_ledger import build_supplier_statement_xlsx, create_supplier_payment, reverse_supplier_payment, supplier_statement
@@ -138,7 +139,7 @@ class SupplierLedgerExportView(APIView):
         supplier = get_object_or_404(Supplier, pk=pk)
         from_date, to_date = _parse_dates(request.query_params)
         statement = supplier_statement(supplier, from_date, to_date)
-        xlsx_bytes = build_supplier_statement_xlsx(statement)
+        xlsx_bytes = brand_workbook_bytes(build_supplier_statement_xlsx(statement))
         stamp = (to_date or timezone.localdate()).strftime("%Y%m%d")
         filename = f"supplier-statement-{slugify(supplier.name) or supplier.pk}-{stamp}.xlsx"
         response = HttpResponse(

@@ -4,6 +4,9 @@ import { apiErrorMessage } from '../api/client'
 import { exportInventoryXlsx, fetchInventoryBalances } from '../api/inventory'
 import { fetchWarehouses } from '../api/warehouses'
 import StatusMessage from '../components/StatusMessage'
+import { EmptyState, Icon, PageHeader, Pagination, Spinner, StatusBadge } from '../components/ui'
+import { useToast } from '../components/Toast'
+import { useDebouncedValue } from '../hooks/useDebouncedValue'
 import { formatNetWeight, formatStockWithBoxes } from '../utils/format'
 
 function money(value) { return `₹${Number(value || 0).toLocaleString('en-IN', { minimumFractionDigits: 2 })}` }
@@ -22,20 +25,18 @@ export default function InventoryPage() {
   const [warehouses, setWarehouses] = useState([])
   const [warehouseFilter, setWarehouseFilter] = useState('')
   const [searchInput, setSearchInput] = useState('')
-  const [search, setSearch] = useState('')
+  const search = useDebouncedValue(searchInput.trim(), 300)
+  const [prevSearch, setPrevSearch] = useState(search)
+  const toast = useToast()
   const [page, setPage] = useState(1)
   const [total, setTotal] = useState(0)
-  const [hasNext, setHasNext] = useState(false)
-  const [hasPrevious, setHasPrevious] = useState(false)
   const [busy, setBusy] = useState(true)
   const [error, setError] = useState('')
   const [exporting, setExporting] = useState(false)
   const latestLoad = useRef(0)
 
-  useEffect(() => {
-    const timer = setTimeout(() => { setSearch(searchInput.trim()); setPage(1) }, 300)
-    return () => clearTimeout(timer)
-  }, [searchInput])
+  // A changed (debounced) search term goes back to page 1 in the same render.
+  if (prevSearch !== search) { setPrevSearch(search); setPage(1) }
 
   useEffect(() => {
     fetchWarehouses().then(setWarehouses).catch(() => {})
@@ -49,8 +50,6 @@ export default function InventoryPage() {
         if (requestId !== latestLoad.current) return
         setInventory(Array.isArray(data) ? data : data.results || [])
         setTotal(Number(data.count ?? 0))
-        setHasNext(Boolean(data.next))
-        setHasPrevious(Boolean(data.previous))
       })
       .catch((err) => {
         if (requestId !== latestLoad.current) return
@@ -60,63 +59,66 @@ export default function InventoryPage() {
       .finally(() => { if (requestId === latestLoad.current) setBusy(false) })
   }, [page, warehouseFilter, search])
 
-  const totalPages = Math.max(1, Math.ceil(total / 25))
+  const hasFilters = Boolean(search || warehouseFilter)
 
   async function handleExport() {
-    setExporting(true); setError('')
+    setExporting(true)
     try {
       // Same search / warehouse filters the list is showing.
       await exportInventoryXlsx({ warehouse: warehouseFilter, search })
+      toast.success('Stock exported to Excel')
     } catch (err) {
-      setError(apiErrorMessage(err))
+      toast.error(apiErrorMessage(err))
     } finally {
       setExporting(false)
     }
   }
 
   return <section className="page-section">
-    <header className="page-header">
-      <div>
-        <p className="eyebrow">Stock management</p>
-        <h1>Inventory</h1>
-        <p className="page-subtitle">Current stock levels, weighted-average cost, and inventory valuation by warehouse.</p>
-      </div>
-      <button type="button" className="action-button outline" onClick={handleExport} disabled={exporting} aria-label="Export stock to Excel">
-        {exporting ? 'Exporting...' : 'Export Excel'}
-      </button>
-    </header>
+    <PageHeader
+      eyebrow="Stock management"
+      title="Inventory"
+      subtitle="Current stock levels, weighted-average cost, and inventory valuation by warehouse."
+      actions={<button type="button" className="btn btn-secondary" onClick={handleExport} disabled={exporting} aria-busy={exporting || undefined} aria-label="Export stock to Excel">
+        <Icon name="download" size={16} /> {exporting ? 'Exporting...' : 'Export Excel'}
+      </button>}
+    />
     <StatusMessage>{error}</StatusMessage>
 
     <div className="table-frame">
       <div className="table-meta">
         <span>{busy ? 'Loading inventory...' : `${total} product${total === 1 ? '' : 's'} in stock`}</span>
-        <div className="filter-row">
-          <label className="filter-field">
-            Search
-            <input
-              value={searchInput}
-              onChange={(e) => setSearchInput(e.target.value)}
-              placeholder="Product name or SKU"
-              aria-label="Search inventory"
-            />
-          </label>
-          <label className="filter-field">
-            Warehouse
-            <select
-              value={warehouseFilter}
-              onChange={(e) => { setWarehouseFilter(e.target.value); setPage(1) }}
-              aria-label="Filter by warehouse"
-            >
-              <option value="">All</option>
-              {warehouses.map((w) => <option key={w.id} value={w.id}>{w.name}</option>)}
-            </select>
-          </label>
-        </div>
       </div>
-      {busy ? <div className="empty-state">Loading inventory...</div> : inventory.length === 0 ? (
-        <div className="empty-state">
-          {search || warehouseFilter ? 'No inventory matches your filters.' : 'No inventory balances recorded yet.'}
-        </div>
+      <div className="inv-filter-bar">
+        <label className="filter-field">
+          <Icon name="search" size={14} /> Search
+          <input
+            type="search"
+            value={searchInput}
+            onChange={(e) => setSearchInput(e.target.value)}
+            placeholder="Product name or SKU"
+            aria-label="Search inventory"
+          />
+        </label>
+        <label className="filter-field">
+          Warehouse
+          <select
+            value={warehouseFilter}
+            onChange={(e) => { setWarehouseFilter(e.target.value); setPage(1) }}
+            aria-label="Filter by warehouse"
+          >
+            <option value="">All</option>
+            {warehouses.map((w) => <option key={w.id} value={w.id}>{w.name}</option>)}
+          </select>
+        </label>
+      </div>
+      {busy ? <div className="loading-state"><Spinner label="Loading inventory..." /></div> : inventory.length === 0 ? (
+        <EmptyState
+          icon="box"
+          title={hasFilters ? 'No inventory matches your filters.' : 'No inventory balances recorded yet.'}
+          body={hasFilters ? 'Try a different search or warehouse.' : 'Stock appears here after an opening stock entry or a purchase is posted.'}
+          action={hasFilters ? null : <Link className="btn btn-primary" to="/inventory/opening-stock/new"><Icon name="plus" size={16} /> New opening stock</Link>}
+        />
       ) : (
         <div className="table-scroll">
           <table>
@@ -125,12 +127,12 @@ export default function InventoryPage() {
                 <th>Product</th>
                 <th>SKU</th>
                 <th>Category</th>
-                <th>MRP</th>
+                <th className="inv-num">MRP</th>
                 <th>Warehouse</th>
-                <th style={{ textAlign: 'right' }}>Stock</th>
+                <th className="inv-num">Stock</th>
                 <th>Unit</th>
-                <th style={{ textAlign: 'right' }}>Avg Cost</th>
-                <th style={{ textAlign: 'right' }}>Stock Value</th>
+                <th className="inv-num">Avg Cost</th>
+                <th className="inv-num">Stock Value</th>
                 <th>Status</th>
               </tr>
             </thead>
@@ -138,26 +140,27 @@ export default function InventoryPage() {
               {inventory.map((item) => {
                 const stockValue = Number(item.quantity_on_hand) * Number(item.average_cost)
                 const attrs = formatAttributes(item.product_attributes)
+                const onHand = Number(item.quantity_on_hand)
+                const level = onHand <= 0 ? 'OUT_OF_STOCK' : (onHand <= Number(item.product_low_stock_threshold) ? 'LOW_STOCK' : null)
                 return (
                   <tr key={item.id} className={!item.product_is_active ? 'archived-row' : ''}>
                     <td>
-                      <Link to={`/inventory/${item.product}`}>
+                      <Link className="inv-product-link" to={`/inventory/${item.product}`}>
                         <strong>{item.product_name}</strong>
-                        {attrs && <div style={{ fontSize: '0.875rem', color: '#666' }}>{attrs}</div>}
+                        {attrs && <span className="attribute-summary">{attrs}</span>}
                       </Link>
                     </td>
                     <td><code>{item.product_sku || '-'}</code></td>
                     <td>{item.product_category_name || '-'}</td>
-                    <td>{item.product_mrp ? money(item.product_mrp) : '-'}</td>
+                    <td className="inv-num">{item.product_mrp ? money(item.product_mrp) : '-'}</td>
                     <td>{item.warehouse_name}</td>
-                    <td style={{ textAlign: 'right' }}><strong>{formatStockWithBoxes(item.quantity_on_hand, { base_unit: item.product_base_unit, attributes: item.product_attributes })}</strong></td>
+                    <td className="inv-num"><strong>{formatStockWithBoxes(item.quantity_on_hand, { base_unit: item.product_base_unit, attributes: item.product_attributes })}</strong></td>
                     <td>{item.product_base_unit}</td>
-                    <td style={{ textAlign: 'right' }}>{money(item.average_cost)}</td>
-                    <td style={{ textAlign: 'right' }}><strong>{money(stockValue)}</strong></td>
+                    <td className="inv-num">{money(item.average_cost)}</td>
+                    <td className="inv-num"><strong>{money(stockValue)}</strong></td>
                     <td>
-                      <span className={item.product_is_active ? 'tax-chip' : 'state-cancelled'}>
-                        {item.product_is_active ? 'Active' : 'Inactive'}
-                      </span>
+                      <StatusBadge status={item.product_is_active ? 'ACTIVE' : 'INACTIVE'} />
+                      {level && <> <StatusBadge status={level} label={level === 'OUT_OF_STOCK' ? 'Out of stock' : 'Low stock'} /></>}
                     </td>
                   </tr>
                 )
@@ -166,23 +169,7 @@ export default function InventoryPage() {
           </table>
         </div>
       )}
-      <div className="table-meta pager" role="navigation" aria-label="Inventory pagination">
-        <button
-          className="pager-button"
-          onClick={() => setPage((c) => Math.max(1, c - 1))}
-          disabled={!hasPrevious || busy}
-        >
-          ← Previous
-        </button>
-        <span>Page {page} of {totalPages}{total > 0 ? ` · ${total} products` : ''}</span>
-        <button
-          className="pager-button"
-          onClick={() => setPage((c) => c + 1)}
-          disabled={!hasNext || busy}
-        >
-          Next →
-        </button>
-      </div>
+      <Pagination page={page} count={total} pageSize={25} onPageChange={setPage} />
     </div>
   </section>
 }

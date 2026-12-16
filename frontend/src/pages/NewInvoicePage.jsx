@@ -8,8 +8,10 @@ import { fetchProductInventory } from '../api/inventory'
 import { fetchWarehouses } from '../api/warehouses'
 import { availableInWarehouse, isMainWarehouse, saleSourceOptions } from '../utils/warehouses'
 import StatusMessage from '../components/StatusMessage'
+import { Field, Icon, PageHeader, Spinner } from '../components/ui'
 import UnsavedChangesDialog from '../components/UnsavedChangesDialog'
 import { useUnsavedChanges } from '../hooks/useUnsavedChanges'
+import { gstinMatchesState, nonNegativeNumber, positiveNumber, stateCode } from '../utils/validators'
 import { formatNetWeight, formatQuantityWithUnit, formatStockWithBoxes, masterBoxSize } from '../utils/format'
 import { sortProductsByMrpForSameName } from '../utils/productSearch'
 import { formatRoundOff, roundOffInvoiceTotal } from '../utils/roundOff'
@@ -98,6 +100,10 @@ export default function NewInvoicePage() {
   const toast = useToast()
   // Blocking errors: prominent toast first, inline message kept as a fallback.
   function showError(message) { setError(message); toast.error(message) }
+  const [placeError, setPlaceError] = useState('')
+  const [amendError, setAmendError] = useState('')
+  // Per-line field errors keyed `${lineKey}:${field}` (field = qty | rate | disc).
+  const [lineErrors, setLineErrors] = useState({})
   const [loading, setLoading] = useState(true)
   const [submitting, setSubmitting] = useState(false)
   const [posting, setPosting] = useState(false)
@@ -393,6 +399,8 @@ export default function NewInvoicePage() {
   }
 
   function updateLine(key, field, value) {
+    const errorField = { quantity: 'qty', rate_charged: 'rate', discount_amount: 'disc' }[field]
+    if (errorField) setLineError(key, errorField, '')
     setLines(
       lines.map((line) => {
         if (line.key !== key) return line
@@ -542,6 +550,48 @@ export default function NewInvoicePage() {
     }
   }
 
+  function placeOfSupplyError(value) {
+    return stateCode(value) || ''
+  }
+
+  // Non-blocking hint: place of supply can legitimately differ from the
+  // customer's registered state, so a GSTIN prefix mismatch only warns.
+  const placeWarning = !placeOfSupplyError(placeOfSupply) && customer.id
+    ? gstinMatchesState(customer.gstin, placeOfSupply) || ''
+    : ''
+
+  function lineFieldError(line, field) {
+    if (field === 'qty') {
+      if (line.quantity === '' || line.quantity == null) return 'Enter a quantity'
+      return positiveNumber(line.quantity) || ''
+    }
+    if (field === 'rate') {
+      // A blank rate has always been billed as 0 (see "No MRP rate configured"), so only a bad value is rejected.
+      return nonNegativeNumber(line.rate_charged) || ''
+    }
+    const discount = line.discount_amount
+    const base = nonNegativeNumber(discount)
+    if (base) return base
+    const gross = Number(line.quantity || 0) * Number(line.conversionFactor || 1) * Number(line.rate_charged || 0)
+    return Number(discount || 0) > gross ? 'Discount cannot exceed the line amount' : ''
+  }
+
+  function setLineError(key, field, message) {
+    setLineErrors((current) => {
+      const id = `${key}:${field}`
+      if ((current[id] || '') === message) return current
+      const next = { ...current }
+      if (message) next[id] = message
+      else delete next[id]
+      return next
+    })
+  }
+
+  function focusLineField(key, field) {
+    const el = rowRefs.current[key]?.[field]
+    if (el) { el.focus(); el.scrollIntoView?.({ block: 'nearest' }) }
+  }
+
   const unsavedChanges = useUnsavedChanges({
     isDirty,
     isSubmittedRef,
@@ -557,7 +607,33 @@ export default function NewInvoicePage() {
       return
     }
     if (isAmendMode && !amendReason.trim()) {
+      setAmendError('A correction reason is required before submitting.')
       showError('A correction reason is required before submitting.')
+      document.getElementById('amend-reason')?.focus()
+      return
+    }
+    const placeMessage = placeOfSupplyError(placeOfSupply)
+    if (placeMessage) {
+      setPlaceError(placeMessage)
+      showError(placeMessage)
+      document.getElementById('place-of-supply')?.focus()
+      return
+    }
+    const nextLineErrors = {}
+    let firstInvalid = null
+    lines.forEach((line) => {
+      ;[['qty', 'qty'], ['rate', 'rate'], ['disc', 'disc']].forEach(([field, ref]) => {
+        const message = lineFieldError(line, field)
+        if (message) {
+          nextLineErrors[`${line.key}:${field}`] = message
+          if (!firstInvalid) firstInvalid = { key: line.key, ref, message, name: line.productData.name }
+        }
+      })
+    })
+    setLineErrors(nextLineErrors)
+    if (firstInvalid) {
+      showError(`${firstInvalid.name}: ${firstInvalid.message}.`)
+      focusLineField(firstInvalid.key, firstInvalid.ref)
       return
     }
     if (postDirectly) {
@@ -584,11 +660,13 @@ export default function NewInvoicePage() {
           const posted = await postInvoice(editDraftId)
           isSubmittedRef.current = true
           setIsSubmitted(true)
+          toast.success('Invoice posted.')
           navigate(`/invoices/${posted.id || editDraftId}`)
           return
         }
         isSubmittedRef.current = true
         setIsSubmitted(true)
+        toast.success('Draft changes saved.')
         navigate(`/invoices/${data.id}`)
         return
       }
@@ -606,6 +684,7 @@ export default function NewInvoicePage() {
         const result = await amendInvoice(amendId, payload)
         isSubmittedRef.current = true
         setIsSubmitted(true)
+        toast.success('Correction created. The original invoice was cancelled.')
         navigate(`/invoices/${result.replacement.id}`)
         return
       }
@@ -627,6 +706,7 @@ export default function NewInvoicePage() {
       })
       isSubmittedRef.current = true
       setIsSubmitted(true)
+      toast.success(asDraft ? 'Draft saved.' : 'Invoice created.')
       navigate(`/invoices/${data.id}`)
     } catch (err) {
       showError(
@@ -648,18 +728,16 @@ export default function NewInvoicePage() {
     }
   }
 
-  if (loading) return <section className="page-section"><div className="empty-state">Loading invoice workspace...</div></section>
+  if (loading) return <section className="page-section"><div className="empty-state"><Spinner label="Loading invoice workspace..." /></div></section>
 
   if (isEditMode && error && !lines.length) {
     return (
       <section className="page-section invoice-page">
-        <header className="page-header invoice-header">
-          <div>
-            <p className="eyebrow">Billing / edit draft</p>
-            <h1>Edit draft invoice</h1>
-          </div>
-          <Link className="quiet-button" to="/invoices">Back to invoices</Link>
-        </header>
+        <PageHeader
+          eyebrow="Billing / edit draft"
+          title="Edit draft invoice"
+          actions={<Link className="btn btn-ghost" to="/invoices"><Icon name="arrow-left" /> Back to invoices</Link>}
+        />
         <StatusMessage>{error}</StatusMessage>
       </section>
     )
@@ -683,39 +761,38 @@ export default function NewInvoicePage() {
 
   return (
     <section className="page-section invoice-page">
-      <header className="page-header invoice-header">
-        <div>
-          <p className="eyebrow">{pageEyebrow}</p>
-          <h1>{pageTitle}</h1>
-          <p className="page-subtitle">
-            {isEditMode && `Editing draft invoice #${editDraftId}. Changes are saved to draft. Stock is not affected until posted.`}
-            {isAmendMode && 'The original invoice will be cancelled and replaced atomically. Rate is always per piece/base unit.'}
-            {!isEditMode && !isAmendMode && 'Exact GST splits are computed deterministically when saved.'}
-          </p>
-        </div>
-        {isAmendMode && <Link className="quiet-button" to={`/invoices/${amendId}`}>← Back to original</Link>}
-        {isEditMode  && <Link className="quiet-button" to={`/invoices/${editDraftId}`}>← Back to draft</Link>}
-        {!isEditMode && !isAmendMode && <Link className="quiet-button" to="/products">Back to products</Link>}
-      </header>
+      <PageHeader
+        eyebrow={pageEyebrow}
+        title={pageTitle}
+        subtitle={<>
+          {isEditMode && `Editing draft invoice #${editDraftId}. Changes are saved to draft. Stock is not affected until posted.`}
+          {isAmendMode && 'The original invoice will be cancelled and replaced atomically. Rate is always per piece/base unit.'}
+          {!isEditMode && !isAmendMode && 'Exact GST splits are computed deterministically when saved.'}
+        </>}
+        actions={<>
+          {isAmendMode && <Link className="btn btn-ghost" to={`/invoices/${amendId}`}><Icon name="arrow-left" /> Back to original</Link>}
+          {isEditMode && <Link className="btn btn-ghost" to={`/invoices/${editDraftId}`}><Icon name="arrow-left" /> Back to draft</Link>}
+          {!isEditMode && !isAmendMode && <Link className="btn btn-ghost" to="/invoices"><Icon name="arrow-left" /> Back to invoices</Link>}
+        </>}
+      />
       <StatusMessage>{error}</StatusMessage>
 
       {isAmendMode && (
-        <div className="record-form" style={{ marginBottom: 20 }}>
+        <div className="record-form">
           <div className="form-heading"><div><p className="eyebrow">Amendment</p><h2>Correction reason (required)</h2></div></div>
-          <label style={{ display: 'block' }}>
-            Reason
+          <Field label="Reason" required error={amendError}>
             <textarea
               id="amend-reason"
-              style={{ display: 'block', width: '100%', marginTop: 6, border: '1px solid #cbd5cd', padding: '10px 11px', fontFamily: 'inherit', resize: 'vertical', borderRadius: 6 }}
               rows={2}
               value={amendReason}
-              onChange={(e) => setAmendReason(e.target.value)}
+              onChange={(e) => { setAmendReason(e.target.value); if (amendError) setAmendError('') }}
+              onBlur={() => setAmendError(amendReason.trim() ? '' : 'A correction reason is required before submitting.')}
               placeholder="Why is this invoice being corrected? (e.g. wrong quantity, wrong rate)"
               aria-label="Correction reason"
             />
-          </label>
+          </Field>
           {originalInvoice && (
-            <p style={{ marginTop: 8, fontSize: 13, color: '#666' }}>
+            <p className="field-help mt-3">
               Original invoice <strong>{originalInvoice.invoice_number}</strong> will be cancelled and a new replacement will be created. Payments against the original must be re-recorded against the replacement.
             </p>
           )}
@@ -726,8 +803,10 @@ export default function NewInvoicePage() {
         <div className="invoice-workspace">
           <section className="invoice-card customer-card">
             <div className="section-kicker">01 / Customer</div>
+            <label className="ui-field-label" htmlFor="customer-search">Customer <span className="field-hint-inline">(leave empty for a walk-in sale)</span></label>
             <div className="customer-picker">
               <input
+                id="customer-search"
                 value={customer.id ? customer.name : customerSearch}
                 onChange={(event) => { setCustomerSearch(event.target.value); if (customer.id) setCustomer(WALK_IN) }}
                 placeholder="Search customer by name..."
@@ -771,47 +850,54 @@ export default function NewInvoicePage() {
                 <button type="button" className={paymentType === 'credit' ? 'selected' : ''} onClick={() => setPaymentType('credit')} disabled={!customer.id}>Credit</button>
               </div>
             </div>
-            {!customer.id && <p className="inline-note" style={{ marginBottom: 10 }}>Walk-in sales are cash only.</p>}
-            <div style={{ display: 'flex', gap: '20px', marginTop: '10px', alignItems: 'center' }}>
-              <label style={{ flex: 1 }}>Place of supply (State Code)<input value={placeOfSupply} onChange={e => setPlaceOfSupply(e.target.value)} maxLength="2" placeholder="e.g 27" style={{ marginTop: '5px' }} /></label>
-              <label className="invoice-inline-field" style={{ flex: 1 }}>
-                <span>Tax Mode</span>
+            {!customer.id && <p className="inline-note mb-4">Walk-in sales are cash only.</p>}
+            <div className="form-grid form-grid-2">
+              <Field label="Place of supply (State Code)" error={placeError} hint={placeWarning || 'Two-digit GST state code, e.g. 27 for Maharashtra'} className={placeWarning ? 'field-warn' : ''}>
+                <input
+                  id="place-of-supply"
+                  value={placeOfSupply}
+                  onChange={(e) => { setPlaceOfSupply(e.target.value); if (placeError) setPlaceError('') }}
+                  onBlur={() => setPlaceError(placeOfSupplyError(placeOfSupply))}
+                  maxLength="2"
+                  inputMode="numeric"
+                  placeholder="e.g. 27"
+                />
+              </Field>
+              <Field label="Tax Mode">
                 <select value={taxMode} onChange={e => setTaxMode(e.target.value)}>
                   <option value="exclusive">Exclusive</option>
                   <option value="inclusive">Inclusive</option>
                 </select>
-              </label>
+              </Field>
+              {(sourceOptions.length > 0 || sourceWarehouse) && (
+                <Field label="Source warehouse">
+                  <select
+                    value={sourceWarehouse}
+                    onChange={(e) => setSourceWarehouse(e.target.value)}
+                    disabled={isAmendMode}
+                    aria-label="Source warehouse"
+                  >
+                    <option value="">Main (default)</option>
+                    {sourceOptions.map((w) => (
+                      <option key={w.id} value={String(w.id)}>{w.name} ({w.code})</option>
+                    ))}
+                    {sourceWarehouse && !sourceOptions.some((w) => String(w.id) === sourceWarehouse) && (
+                      <option value={sourceWarehouse}>{loadedSourceName || `Warehouse #${sourceWarehouse}`}</option>
+                    )}
+                  </select>
+                </Field>
+              )}
+              <Field label="Notes">
+                <input
+                  value={notes}
+                  onChange={e => setNotes(e.target.value)}
+                  placeholder="Optional notes on invoice"
+                />
+              </Field>
             </div>
-            {(sourceOptions.length > 0 || sourceWarehouse) && (
-              <label className="invoice-inline-field" style={{ marginTop: '10px' }}>
-                <span>Source warehouse</span>
-                <select
-                  value={sourceWarehouse}
-                  onChange={(e) => setSourceWarehouse(e.target.value)}
-                  disabled={isAmendMode}
-                  aria-label="Source warehouse"
-                >
-                  <option value="">Main (default)</option>
-                  {sourceOptions.map((w) => (
-                    <option key={w.id} value={String(w.id)}>{w.name} ({w.code})</option>
-                  ))}
-                  {sourceWarehouse && !sourceOptions.some((w) => String(w.id) === sourceWarehouse) && (
-                    <option value={sourceWarehouse}>{loadedSourceName || `Warehouse #${sourceWarehouse}`}</option>
-                  )}
-                </select>
-              </label>
-            )}
             {isAmendMode && sourceWarehouse && (
-              <p className="inline-note">The correction draws stock from the original invoice&apos;s warehouse.</p>
+              <p className="inline-note mt-3">The correction draws stock from the original invoice&apos;s warehouse.</p>
             )}
-            <label className="invoice-inline-field" style={{ marginTop: '10px' }}>
-              <span>Notes</span>
-              <input
-                value={notes}
-                onChange={e => setNotes(e.target.value)}
-                placeholder="Optional notes on invoice"
-              />
-            </label>
           </section>
 
           <section className="invoice-card lines-card">
@@ -881,7 +967,7 @@ export default function NewInvoicePage() {
                         </select>
                       </label>
                       <label className="line-field line-field-qty">
-                        <span className="line-field-title">Qty</span>
+                        <span className="line-field-title">Qty <span className="field-required" aria-hidden="true">*</span></span>
                         <input
                           ref={(el) => {
                             if (!rowRefs.current[line.key]) rowRefs.current[line.key] = {}
@@ -906,8 +992,11 @@ export default function NewInvoicePage() {
                               }
                             }
                           }}
+                          onBlur={() => setLineError(line.key, 'qty', lineFieldError(line, 'qty'))}
                           className={`no-spinner ${overStock ? 'input-warning' : ''}`}
                           aria-label={`Quantity for ${line.productData.name}`}
+                          aria-invalid={lineErrors[`${line.key}:qty`] ? 'true' : undefined}
+                          placeholder="Qty"
                         />
                       </label>
                       <label className="line-field line-field-mrp">
@@ -922,7 +1011,7 @@ export default function NewInvoicePage() {
                         />
                       </label>
                       <label className="line-field line-field-rate">
-                        <span className="line-field-title">Rate / Piece</span>
+                        <span className="line-field-title">Rate / Piece <span className="field-required" aria-hidden="true">*</span></span>
                         <input
                           ref={(el) => {
                             if (!rowRefs.current[line.key]) rowRefs.current[line.key] = {}
@@ -949,9 +1038,11 @@ export default function NewInvoicePage() {
                               }
                             }
                           }}
+                          onBlur={() => setLineError(line.key, 'rate', lineFieldError(line, 'rate'))}
                           placeholder="₹ / pc"
                           className="no-spinner line-rate-input"
                           aria-label={`Selling rate per piece for ${line.productData.name}`}
+                          aria-invalid={lineErrors[`${line.key}:rate`] ? 'true' : undefined}
                         />
                         {line.hasCustomerPrice && !line.isManualRate && (
                           <span
@@ -1000,10 +1091,13 @@ export default function NewInvoicePage() {
                                 }
                               }
                             }}
+                            onBlur={() => setLineError(line.key, 'disc', lineFieldError(line, 'disc'))}
                             className="no-spinner line-disc-input"
                             aria-label={`Discount for ${line.productData.name}`}
+                            aria-invalid={lineErrors[`${line.key}:disc`] ? 'true' : undefined}
+                            placeholder="0"
                           />
-                          <span className="disc-symbol">%</span>
+                          <span className="disc-symbol" aria-hidden="true">₹</span>
                         </div>
                       </label>
                       <div className="line-field line-field-tax">
@@ -1023,17 +1117,22 @@ export default function NewInvoicePage() {
                           aria-label="Remove line"
                           title="Remove item"
                         >
-                          ×
+                          <Icon name="trash" size={16} />
                         </button>
                       </div>
+                      {['qty', 'rate', 'disc'].map((field) => lineErrors[`${line.key}:${field}`] && (
+                        <div key={field} className="line-error" role="alert">{lineErrors[`${line.key}:${field}`]}</div>
+                      ))}
                     </div>
                   )
                 })}
               </div>
             )}
 
+            <label className="ui-field-label product-search-label" htmlFor="product-search-input">Add product</label>
             <div className="product-search">
               <input
+                id="product-search-input"
                 ref={productSearchInputRef}
                 value={productSearch}
                 onChange={(event) => setProductSearch(event.target.value)}
@@ -1089,21 +1188,22 @@ export default function NewInvoicePage() {
               <button
                 type="button"
                 id="submit-invoice-btn"
-                className="quiet-button submit-invoice"
+                className="btn btn-secondary submit-invoice"
                 onClick={(e) => submit(e, false, false)}
                 disabled={submitting || posting || !lines.length}
+                aria-busy={(submitting && !posting) || undefined}
               >
-                {submitting && !posting ? 'Saving changes...' : 'Save changes'}
+                <Icon name="save" /> {submitting && !posting ? 'Saving changes...' : 'Save changes'}
               </button>
               <button
                 type="button"
                 id="post-invoice-btn"
-                className="primary-button submit-invoice"
-                style={{ marginTop: 8 }}
+                className="btn btn-primary submit-invoice"
                 onClick={(e) => submit(e, false, true)}
                 disabled={submitting || posting || !lines.length}
+                aria-busy={posting || undefined}
               >
-                {posting ? 'Posting invoice...' : 'Post invoice'}
+                <Icon name="check" /> {posting ? 'Posting invoice...' : 'Post invoice'}
               </button>
             </>
           ) : (
@@ -1111,22 +1211,22 @@ export default function NewInvoicePage() {
               <button
                 type="button"
                 id="submit-invoice-btn"
-                className="primary-button submit-invoice"
+                className="btn btn-primary submit-invoice"
                 onClick={(e) => submit(e, false)}
                 disabled={submitting || !lines.length}
+                aria-busy={submitting || undefined}
               >
-                {submitting ? 'Saving...' : submitLabel}
+                <Icon name="check" /> {submitting ? 'Saving...' : submitLabel}
               </button>
               {!isAmendMode && (
                 <button
                   type="button"
                   id="save-draft-btn"
-                  className="quiet-button submit-invoice"
-                  style={{ marginTop: 8 }}
+                  className="btn btn-secondary submit-invoice"
                   onClick={(e) => submit(e, true)}
                   disabled={submitting || !lines.length}
                 >
-                  Save as draft
+                  <Icon name="save" /> Save as draft
                 </button>
               )}
             </>

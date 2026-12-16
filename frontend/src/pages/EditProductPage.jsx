@@ -3,19 +3,20 @@ import { Link, useNavigate, useParams } from 'react-router-dom'
 import api, { apiErrorMessage } from '../api/client'
 import StatusMessage from '../components/StatusMessage'
 import ProductForm, {
-  attributeErrorText,
   buildProductPayload,
   loadCategorySchema,
   loadCategoryOptions,
-  mapFieldErrors,
   productFormFromProduct,
-  validateUnitsPerMasterBox,
 } from '../components/ProductForm'
+import { Icon, PageHeader, Spinner } from '../components/ui'
+import { useToast } from '../components/Toast'
 import { useAuth } from '../context/AuthContext'
+import { focusFirstInvalid } from '../utils/formErrors'
 
 export default function EditProductPage() {
   const { id } = useParams()
   const navigate = useNavigate()
+  const toast = useToast()
   const { user } = useAuth()
   const isAdmin = user?.role === 'admin'
 
@@ -57,46 +58,50 @@ export default function EditProductPage() {
 
   async function save(event) {
     event.preventDefault()
+    const formEl = event.currentTarget
     setSaving(true); setError(''); setFieldErrors({})
-    const localErrors = {}
-    const boxError = validateUnitsPerMasterBox(form.units_per_master_box)
-    if (boxError) localErrors.units_per_master_box = boxError
-    schema.forEach((s) => {
-      if (s.code === 'units_per_master_box') return
-      const problem = attributeErrorText(s, attributeValues[s.code])
-      if (problem) localErrors[s.code] = problem
-    })
-    if (Object.keys(localErrors).length) { setFieldErrors(localErrors); setSaving(false); return }
+    const localErrors = ProductForm.validate(form, schema, attributeValues)
+    if (Object.keys(localErrors).length) {
+      setFieldErrors(localErrors); setSaving(false)
+      focusFirstInvalid(event.currentTarget)
+      return
+    }
 
     const payload = buildProductPayload({ form, attributeValues })
     try {
       await api.patch(`/products/${id}/`, payload)
+      toast.success('Product updated')
       navigate('/products')
     } catch (err) {
-      if (err?.response?.status === 400) setFieldErrors(mapFieldErrors(err.response.data, schema))
-      else setError(apiErrorMessage(err))
+      if (err?.response?.status === 400) {
+        const { fieldErrors: mapped, nonFieldError } = ProductForm.mapErrors(err, schema)
+        setFieldErrors(mapped)
+        if (nonFieldError) setError(nonFieldError)
+        if (Object.keys(mapped).length) focusFirstInvalid(formEl)
+        else if (!nonFieldError) toast.error(apiErrorMessage(err))
+      } else toast.error(apiErrorMessage(err))
     } finally { setSaving(false) }
   }
 
+  const backLink = <Link className="btn btn-ghost" to="/products"><Icon name="arrow-left" size={16} /> Back to products</Link>
+
   if (!isAdmin) return <section className="page-section">
-    <header className="page-header"><div><p className="eyebrow">Inventory / catalogue</p><h1>Edit product</h1></div></header>
+    <PageHeader eyebrow="Inventory / catalogue" title="Edit product" />
     <StatusMessage>You do not have permission to edit products.</StatusMessage>
-    <Link className="quiet-button" to="/products">Back to products</Link>
+    {backLink}
   </section>
 
-  if (loading) return <section className="page-section"><div className="empty-state">Loading product...</div></section>
-  if (error && !form) return <section className="page-section"><StatusMessage>{error}</StatusMessage><Link className="quiet-button" to="/products">Back to products</Link></section>
+  if (loading) return <section className="page-section"><div className="loading-state"><Spinner label="Loading product..." /></div></section>
+  if (error && !form) return <section className="page-section"><StatusMessage>{error}</StatusMessage>{backLink}</section>
   if (!form) return null
 
   return <section className="page-section">
-    <header className="page-header">
-      <div>
-        <p className="eyebrow">Inventory / catalogue</p>
-        <h1>Edit product</h1>
-        <p className="page-subtitle">{product?.name} · ID {product?.id}{product.sku ? ` · ${product.sku}` : ''}</p>
-      </div>
-      <Link className="quiet-button" to="/products">Back to products</Link>
-    </header>
+    <PageHeader
+      eyebrow="Inventory / catalogue"
+      title="Edit product"
+      subtitle={`${product?.name} · ID ${product?.id}${product?.sku ? ` · ${product.sku}` : ''}`}
+      actions={backLink}
+    />
     <StatusMessage>{error}</StatusMessage>
     <ProductForm
       mode="edit"

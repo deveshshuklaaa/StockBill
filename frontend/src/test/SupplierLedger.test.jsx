@@ -59,7 +59,7 @@ describe('SupplierLedgerPage', () => {
     expect(within(rows[0]).getByText('₹1,00,000.00 Advance')).toBeInTheDocument()
     expect(within(rows[1]).getByText('₹2,632.00 Advance')).toBeInTheDocument()
     expect(screen.getByTestId('closing-balance')).toHaveTextContent('₹2,632.00 Advance')
-    expect(screen.getByText('Chheda Foods')).toBeInTheDocument()
+    expect(screen.getByRole('heading', { name: 'Chheda Foods' })).toBeInTheDocument()
     // Staff cannot reverse.
     expect(screen.queryByRole('button', { name: 'Reverse' })).not.toBeInTheDocument()
   })

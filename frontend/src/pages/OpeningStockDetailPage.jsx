@@ -3,6 +3,7 @@ import { Link, useParams } from 'react-router-dom'
 import { apiErrorMessage } from '../api/client'
 import { fetchOpeningStock } from '../api/openingStock'
 import StatusMessage from '../components/StatusMessage'
+import { Icon, PageHeader, Spinner } from '../components/ui'
 import { formatQuantityWithUnit } from '../utils/format'
 
 function money(value) {
@@ -30,7 +31,7 @@ export default function OpeningStockDetailPage() {
   if (busy) {
     return (
       <section className="page-section">
-        <div className="empty-state">Loading opening stock record #{id}...</div>
+        <div className="loading-state"><Spinner label={`Loading opening stock record #${id}...`} /></div>
       </section>
     )
   }
@@ -39,8 +40,8 @@ export default function OpeningStockDetailPage() {
     return (
       <section className="page-section">
         <StatusMessage type="error">{error || 'Opening stock record not found.'}</StatusMessage>
-        <Link className="secondary-button" to="/inventory/opening-stock" style={{ marginTop: '1rem' }}>
-          Back to Opening Stock
+        <Link className="btn btn-secondary" to="/inventory/opening-stock">
+          <Icon name="arrow-left" size={16} /> Back to Opening Stock
         </Link>
       </section>
     )
@@ -48,130 +49,100 @@ export default function OpeningStockDetailPage() {
 
   return (
     <section className="page-section">
-      <header className="page-header">
-        <div>
-          <p className="eyebrow">Inventory Operations / Opening Stock</p>
-          <h1>{openingStock.opening_stock_number}</h1>
-          <p className="page-subtitle">
-            Initial inventory balance snapshot created on {openingStock.effective_date}
-          </p>
-        </div>
-        <Link className="secondary-button" to="/inventory/opening-stock">
-          Back to List
-        </Link>
-      </header>
+      <PageHeader
+        eyebrow="Inventory Operations / Opening Stock"
+        title={openingStock.opening_stock_number}
+        subtitle={`Initial inventory balance snapshot created on ${openingStock.effective_date}`}
+        actions={<Link className="btn btn-ghost" to="/inventory/opening-stock"><Icon name="arrow-left" size={16} /> Back to List</Link>}
+      />
 
-      {/* Immutability Banner */}
-      <div
-        style={{
-          padding: '0.75rem 1rem',
-          backgroundColor: '#eff6ff',
-          border: '1px solid #bfdbfe',
-          borderRadius: '6px',
-          color: '#1e40af',
-          fontSize: '0.875rem',
-          marginBottom: '1.5rem',
-          display: 'flex',
-          alignItems: 'center',
-          gap: '0.5rem',
-        }}
-      >
-        <span>🔒</span>
-        <strong>Immutable Historical Record:</strong> Posted opening stock entries cannot be edited or deleted. Corrections must be handled via a subsequent Stock Adjustment.
+      <div className="stock-banner" role="note">
+        <Icon name="info" size={16} />
+        <span><strong>Immutable Historical Record:</strong> Posted opening stock entries cannot be edited or deleted. Corrections must be handled via a subsequent Stock Adjustment.</span>
       </div>
 
-      <div className="detail-cards-grid" style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(280px, 1fr))', gap: '1.5rem', marginBottom: '2rem' }}>
-        {/* Item & Warehouse */}
+      <div className="detail-cards-grid">
         <div className="info-card">
-          <h3 style={{ marginTop: 0, fontSize: '1rem', color: '#374151' }}>Product & Storage</h3>
-          <div style={{ marginTop: '0.75rem', display: 'flex', flexDirection: 'column', gap: '0.5rem' }}>
+          <h3>Product &amp; Storage</h3>
+          <div className="detail-stack">
             <div>
-              <span style={{ fontSize: '0.8rem', color: '#6b7280' }}>Product</span>
-              <div style={{ fontWeight: 600 }}>{openingStock.product_name}</div>
+              <span className="info-label">Product</span>
+              <div className="info-value">{openingStock.product_name}</div>
               {openingStock.product_sku && (
-                <div style={{ fontSize: '0.85rem', color: '#6b7280' }}>
-                  SKU: <code>{openingStock.product_sku}</code>
-                </div>
+                <div className="stock-meta">SKU: <code>{openingStock.product_sku}</code></div>
               )}
             </div>
             <div>
-              <span style={{ fontSize: '0.8rem', color: '#6b7280' }}>Warehouse</span>
-              <div style={{ fontWeight: 600 }}>
+              <span className="info-label">Warehouse</span>
+              <div className="info-value">
                 {openingStock.warehouse_name} (<code>{openingStock.warehouse_code}</code>)
               </div>
             </div>
           </div>
         </div>
 
-        {/* Quantities */}
         <div className="info-card">
-          <h3 style={{ marginTop: 0, fontSize: '1rem', color: '#374151' }}>Quantities & Conversion</h3>
-          <div style={{ marginTop: '0.75rem', display: 'flex', flexDirection: 'column', gap: '0.5rem' }}>
+          <h3>Quantities &amp; Conversion</h3>
+          <div className="detail-stack">
             <div>
-              <span style={{ fontSize: '0.8rem', color: '#6b7280' }}>Entered Quantity</span>
-              <div style={{ fontWeight: 600 }}>
+              <span className="info-label">Entered Quantity</span>
+              <div className="info-value stock-num">
                 {formatQuantityWithUnit(openingStock.quantity, openingStock.unit)}
               </div>
             </div>
             {openingStock.unit === 'master box' && (
               <div>
-                <span style={{ fontSize: '0.8rem', color: '#6b7280' }}>Conversion Factor</span>
+                <span className="info-label">Conversion Factor</span>
                 <div>{openingStock.conversion_factor} pieces per master box</div>
               </div>
             )}
             <div>
-              <span style={{ fontSize: '0.8rem', color: '#6b7280' }}>Authoritative Base Quantity</span>
-              <div style={{ fontSize: '1.2rem', fontWeight: 700, color: '#111827' }}>
+              <span className="info-label">Authoritative Base Quantity</span>
+              <div className="info-value stock-emphasis stock-num">
                 {Number(openingStock.base_quantity).toLocaleString('en-IN')} pcs
               </div>
             </div>
           </div>
         </div>
 
-        {/* Valuation */}
         <div className="info-card">
-          <h3 style={{ marginTop: 0, fontSize: '1rem', color: '#374151' }}>Valuation & Cost Basis</h3>
-          <div style={{ marginTop: '0.75rem', display: 'flex', flexDirection: 'column', gap: '0.5rem' }}>
+          <h3>Valuation &amp; Cost Basis</h3>
+          <div className="detail-stack">
             <div>
-              <span style={{ fontSize: '0.8rem', color: '#6b7280' }}>Cost per Piece</span>
-              <div style={{ fontSize: '1.1rem', fontWeight: 600 }}>
-                {money(openingStock.cost_per_piece)} / pc
-              </div>
+              <span className="info-label">Cost per Piece</span>
+              <div className="info-value stock-num">{money(openingStock.cost_per_piece)} / pc</div>
             </div>
             <div>
-              <span style={{ fontSize: '0.8rem', color: '#6b7280' }}>Total Opening Valuation</span>
-              <div style={{ fontSize: '1.25rem', fontWeight: 700, color: '#047857' }}>
-                {money(openingStock.opening_value)}
-              </div>
+              <span className="info-label">Total Opening Valuation</span>
+              <div className="info-value stock-emphasis stock-num qty-in">{money(openingStock.opening_value)}</div>
             </div>
             <div>
-              <span style={{ fontSize: '0.8rem', color: '#6b7280' }}>Initial WAC Established</span>
-              <div style={{ fontWeight: 600 }}>{money(openingStock.cost_per_piece)}</div>
+              <span className="info-label">Initial WAC Established</span>
+              <div className="info-value stock-num">{money(openingStock.cost_per_piece)}</div>
             </div>
           </div>
         </div>
 
-        {/* Audit context */}
         <div className="info-card">
-          <h3 style={{ marginTop: 0, fontSize: '1rem', color: '#374151' }}>Audit & Context</h3>
-          <div style={{ marginTop: '0.75rem', display: 'flex', flexDirection: 'column', gap: '0.5rem' }}>
+          <h3>Audit &amp; Context</h3>
+          <div className="detail-stack">
             <div>
-              <span style={{ fontSize: '0.8rem', color: '#6b7280' }}>Reason</span>
+              <span className="info-label">Reason</span>
               <div>
-                <span className="badge badge-not-set">{openingStock.reason}</span>
+                <span className="type-chip">{openingStock.reason}</span>
               </div>
             </div>
             <div>
-              <span style={{ fontSize: '0.8rem', color: '#6b7280' }}>Notes</span>
-              <div style={{ color: openingStock.note ? '#111827' : '#9ca3af' }}>
+              <span className="info-label">Notes</span>
+              <div className={openingStock.note ? '' : 'stock-muted'}>
                 {openingStock.note || 'None recorded'}
               </div>
             </div>
             <div>
-              <span style={{ fontSize: '0.8rem', color: '#6b7280' }}>Created By</span>
+              <span className="info-label">Created By</span>
               <div>
                 {openingStock.created_by_username || 'System'}{' '}
-                <span style={{ fontSize: '0.8rem', color: '#6b7280' }}>
+                <span className="stock-meta stock-meta-inline">
                   on {new Date(openingStock.created_at).toLocaleString()}
                 </span>
               </div>

@@ -1,9 +1,11 @@
 import { useEffect, useState } from 'react'
 import { Link } from 'react-router-dom'
-import { apiErrorMessage, apiForbiddenMessage } from '../api/client'
+import { apiForbiddenMessage } from '../api/client'
 import { fetchDashboard } from '../api/reports'
 import StatusMessage from '../components/StatusMessage'
-import { startOfMonth, today } from '../components/ReportsShared'
+import { DateRangeFields, MetricCard, startOfMonth, today } from '../components/ReportsShared'
+import { dateRangeErrors } from '../utils/validators'
+import { Icon, PageHeader, Spinner, StatusBadge } from '../components/ui'
 import { formatQuantity } from '../utils/format'
 
 function money(value) { return `₹${Number(value || 0).toLocaleString('en-IN', { minimumFractionDigits: 2 })}` }
@@ -17,6 +19,7 @@ export default function DashboardPage() {
   const [from, setFrom] = useState(startOfMonth())
   const [to, setTo] = useState(today())
   const [range, setRange] = useState({ from: startOfMonth(), to: today() })
+  const [showRangeErrors, setShowRangeErrors] = useState(false)
 
   useEffect(() => {
     let cancelled = false
@@ -28,34 +31,35 @@ export default function DashboardPage() {
     return () => { cancelled = true }
   }, [range])
 
+  function applyRange(event) {
+    event.preventDefault()
+    if (Object.keys(dateRangeErrors(from, to)).length > 0) { setShowRangeErrors(true); return }
+    setShowRangeErrors(false)
+    setRange({ from, to })
+  }
+
+  const todayDate = today()
   const todayData = data?.today
   const inventory = data?.inventory
   const period = data?.period
 
   return <section className="page-section">
-    <header className="page-header">
-      <div><p className="eyebrow">Management / overview</p><h1>Dashboard</h1><p className="page-subtitle">Concise overview backed by the report endpoints. Click a card for the full report.</p></div>
-      <div className="filter-row">
-        <label className="filter-field">From<input type="date" value={from} onChange={(e) => setFrom(e.target.value)} aria-label="Period from" /></label>
-        <label className="filter-field">To<input type="date" value={to} onChange={(e) => setTo(e.target.value)} aria-label="Period to" /></label>
-        <button type="button" className="quiet-button" onClick={() => setRange({ from, to })}>Apply</button>
-      </div>
-    </header>
+    <PageHeader
+      eyebrow="Management / overview"
+      title="Dashboard"
+      subtitle="Concise overview backed by the report endpoints. Click a card for the full report."
+      actions={<form className="dashboard-range" onSubmit={applyRange} noValidate aria-label="Dashboard period">
+        <DateRangeFields from={from} to={to} onFrom={setFrom} onTo={setTo} showErrors={showRangeErrors} />
+        <button type="submit" className="btn btn-secondary"><Icon name="filter" size={16} /> Apply</button>
+      </form>}
+    />
     <StatusMessage>{error}</StatusMessage>
 
-    {busy && !data && <div className="empty-state">Loading dashboard...</div>}
+    {busy && !data && <div className="report-loading"><Spinner label="Loading dashboard..." /></div>}
 
-    {data && <div className="metric-grid">
-      <Link className="metric-card linked" to={`/reports/sales?from=${today}&to=${today}`}>
-        <div className="metric-label">Today's sales</div>
-        <div className="metric-value">{money(todayData.net_sales)}</div>
-        <div className="metric-hint">{todayData.invoice_count} posted invoice(s)</div>
-      </Link>
-      <Link className="metric-card linked" to={`/reports/purchases?from=${today}&to=${today}`}>
-        <div className="metric-label">Today's purchases</div>
-        <div className="metric-value">{money(todayData.purchase_value)}</div>
-        <div className="metric-hint">{todayData.purchase_count} posted purchase(s)</div>
-      </Link>
+    {data && <div className="metric-grid dashboard-metrics">
+      <MetricCard to={`/reports/sales?from=${todayDate}&to=${todayDate}`} label="Today's sales" value={money(todayData.net_sales)} hint={`${todayData.invoice_count} posted invoice(s)`} />
+      <MetricCard to={`/reports/purchases?from=${todayDate}&to=${todayDate}`} label="Today's purchases" value={money(todayData.purchase_value)} hint={`${todayData.purchase_count} posted purchase(s)`} />
       <Link className="metric-card linked" to="/reports/inventory">
         <div className="metric-label">Inventory value</div>
         <div className="metric-value">{money(inventory.total_value)}</div>
@@ -64,68 +68,57 @@ export default function DashboardPage() {
           <div className="metric-hint">Not sellable: {Number(data.held_stock.quantity).toLocaleString('en-IN')} pcs held (Damaged / Quarantine)</div>
         )}
       </Link>
-      <Link className="metric-card linked" to="/reports/customers">
-        <div className="metric-label">Customer outstanding</div>
-        <div className="metric-value">{money(data.customer_outstanding_total)}</div>
-        <div className="metric-hint">{data.active_customers} active customer(s)</div>
-      </Link>
-      <Link className="metric-card linked" to="/suppliers">
-        <div className="metric-label">Active suppliers</div>
-        <div className="metric-value">{data.active_suppliers}</div>
-        <div className="metric-hint">Payments and balances in each supplier's ledger</div>
-      </Link>
-      <Link className="metric-card linked" to={`/reports/profit?from=${range.from}&to=${range.to}`}>
-        <div className="metric-label">Gross profit (period)</div>
-        <div className="metric-value">{money(period.gross_profit)}</div>
-        <div className="metric-hint">Revenue {money(period.revenue)} · COGS {money(period.cogs)}</div>
-      </Link>
+      <MetricCard to="/reports/customers" label="Customer outstanding" value={money(data.customer_outstanding_total)} hint={`${data.active_customers} active customer(s)`} />
+      <MetricCard to="/suppliers" label="Active suppliers" value={data.active_suppliers} hint="Payments and balances in each supplier's ledger" />
+      <MetricCard to={`/reports/profit?from=${range.from}&to=${range.to}`} label="Gross profit (period)" value={money(period.gross_profit)} hint={`Revenue ${money(period.revenue)} · COGS ${money(period.cogs)}`} />
     </div>}
 
     {data && (data.low_stock.length > 0 || data.recent_sales.length > 0 || data.recent_purchases.length > 0) && <div className="dashboard-columns">
       {data.low_stock.length > 0 && <div className="table-frame">
-        <div className="table-meta"><span>Stock alerts</span><Link className="text-button" to="/inventory">Inventory →</Link></div>
+        <div className="table-meta"><span>Stock alerts</span><Link className="btn btn-link btn-sm" to="/inventory">Inventory <Icon name="chevron-right" size={14} /></Link></div>
         <div className="table-scroll"><table>
-          <thead><tr><th>Product</th><th style={{ textAlign: 'right' }}>On hand</th><th style={{ textAlign: 'right' }}>Threshold</th></tr></thead>
-          <tbody>{data.low_stock.map((row) => <tr key={row.id} className="archived-row">
+          <thead><tr><th>Product</th><th className="num">On hand</th><th className="num">Threshold</th><th>Status</th></tr></thead>
+          <tbody>{data.low_stock.map((row) => <tr key={row.id}>
             <td><strong>{row.name}</strong></td>
-            <td style={{ textAlign: 'right' }}>{formatQuantity(row.current_stock, 'piece')}</td>
-            <td style={{ textAlign: 'right' }}>{formatQuantity(row.low_stock_threshold, 'piece')}</td>
+            <td className="num">{formatQuantity(row.current_stock, 'piece')}</td>
+            <td className="num">{formatQuantity(row.low_stock_threshold, 'piece')}</td>
+            <td><StatusBadge status={Number(row.current_stock) <= 0 ? 'OUT_OF_STOCK' : 'LOW_STOCK'} /></td>
           </tr>)}</tbody>
         </table></div>
       </div>}
 
       {data.recent_sales.length > 0 && <div className="table-frame">
-        <div className="table-meta"><span>Recent sales</span><Link className="text-button" to="/invoices">Invoices →</Link></div>
+        <div className="table-meta"><span>Recent sales</span><Link className="btn btn-link btn-sm" to="/invoices">Invoices <Icon name="chevron-right" size={14} /></Link></div>
         <div className="table-scroll"><table>
-          <thead><tr><th>Invoice</th><th>Customer</th><th style={{ textAlign: 'right' }}>Total</th></tr></thead>
+          <thead><tr><th>Invoice</th><th>Customer</th><th className="num">Total</th></tr></thead>
           <tbody>{data.recent_sales.map((row) => <tr key={row.id}>
-            <td><Link className="text-button" to={`/invoices/${row.id}`}>{row.invoice_number}</Link></td>
+            <td><Link className="btn btn-link btn-sm" to={`/invoices/${row.id}`}>{row.invoice_number}</Link></td>
             <td>{row.customer_name_snapshot || 'Walk-in customer'}</td>
-            <td style={{ textAlign: 'right' }}><strong>{money(row.total_amount)}</strong></td>
+            <td className="num"><strong>{money(row.total_amount)}</strong></td>
           </tr>)}</tbody>
         </table></div>
       </div>}
 
       {data.recent_purchases.length > 0 && <div className="table-frame">
-        <div className="table-meta"><span>Recent purchases</span><Link className="text-button" to="/purchases">Purchases →</Link></div>
+        <div className="table-meta"><span>Recent purchases</span><Link className="btn btn-link btn-sm" to="/purchases">Purchases <Icon name="chevron-right" size={14} /></Link></div>
         <div className="table-scroll"><table>
-          <thead><tr><th>Purchase</th><th>Supplier</th><th style={{ textAlign: 'right' }}>Total</th></tr></thead>
+          <thead><tr><th>Purchase</th><th>Supplier</th><th className="num">Total</th></tr></thead>
           <tbody>{data.recent_purchases.map((row) => <tr key={row.id}>
-            <td><Link className="text-button" to={`/purchases/${row.id}`}>{row.purchase_number || `Draft #${row.id}`}</Link></td>
+            <td><Link className="btn btn-link btn-sm" to={`/purchases/${row.id}`}>{row.purchase_number || `Draft #${row.id}`}</Link></td>
             <td>{row.supplier_name_snapshot}</td>
-            <td style={{ textAlign: 'right' }}><strong>{money(row.total_amount)}</strong></td>
+            <td className="num"><strong>{money(row.total_amount)}</strong></td>
           </tr>)}</tbody>
         </table></div>
       </div>}
 
       {data.top_products.length > 0 && <div className="table-frame">
-        <div className="table-meta"><span>Top sellers (period)</span><Link className="text-button" to={`/reports/top-products?from=${range.from}&to=${range.to}`}>Full ranking →</Link></div>
+        <div className="table-meta"><span>Top sellers (period)</span><Link className="btn btn-link btn-sm" to={`/reports/top-products?from=${range.from}&to=${range.to}`}>Full ranking <Icon name="chevron-right" size={14} /></Link></div>
         <div className="table-scroll"><table>
-          <thead><tr><th>Product</th><th style={{ textAlign: 'right' }}>Qty</th><th style={{ textAlign: 'right' }}>Revenue</th></tr></thead>
+          <thead><tr><th>Product</th><th className="num">Qty</th><th className="num">Revenue</th></tr></thead>
           <tbody>{data.top_products.map((row) => <tr key={row.product_id}>
             <td><strong>{row.product_name}</strong></td>
-            <td style={{ textAlign: 'right' }}>{formatQuantity(row.total_quantity, 'piece')}</td>
-            <td style={{ textAlign: 'right' }}>{money(row.total_revenue)}</td>
+            <td className="num">{formatQuantity(row.total_quantity, 'piece')}</td>
+            <td className="num">{money(row.total_revenue)}</td>
           </tr>)}</tbody>
         </table></div>
       </div>}

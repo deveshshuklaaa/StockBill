@@ -3,6 +3,8 @@ import { apiErrorMessage } from '../api/client'
 import { fetchStockLedger } from '../api/inventory'
 import { fetchWarehouses } from '../api/warehouses'
 import StatusMessage from '../components/StatusMessage'
+import { EmptyState, Icon, PageHeader, Pagination, Spinner } from '../components/ui'
+import { useDebouncedValue } from '../hooks/useDebouncedValue'
 import { formatQuantity } from '../utils/format'
 
 function money(value) { return `₹${Number(value || 0).toLocaleString('en-IN', { minimumFractionDigits: 2 })}` }
@@ -29,19 +31,16 @@ export default function StockLedgerPage() {
   const [warehouseFilter, setWarehouseFilter] = useState('')
   const [movementTypeFilter, setMovementTypeFilter] = useState('')
   const [searchInput, setSearchInput] = useState('')
-  const [search, setSearch] = useState('')
+  const search = useDebouncedValue(searchInput.trim(), 300)
+  const [prevSearch, setPrevSearch] = useState(search)
   const [page, setPage] = useState(1)
   const [total, setTotal] = useState(0)
-  const [hasNext, setHasNext] = useState(false)
-  const [hasPrevious, setHasPrevious] = useState(false)
   const [busy, setBusy] = useState(true)
   const [error, setError] = useState('')
   const latestLoad = useRef(0)
 
-  useEffect(() => {
-    const timer = setTimeout(() => { setSearch(searchInput.trim()); setPage(1) }, 300)
-    return () => clearTimeout(timer)
-  }, [searchInput])
+  // A changed (debounced) search term goes back to page 1 in the same render.
+  if (prevSearch !== search) { setPrevSearch(search); setPage(1) }
 
   useEffect(() => {
     fetchWarehouses().then(setWarehouses).catch(() => {})
@@ -55,8 +54,6 @@ export default function StockLedgerPage() {
         if (requestId !== latestLoad.current) return
         setMovements(Array.isArray(data) ? data : data.results || [])
         setTotal(Number(data.count ?? 0))
-        setHasNext(Boolean(data.next))
-        setHasPrevious(Boolean(data.previous))
       })
       .catch((err) => {
         if (requestId !== latestLoad.current) return
@@ -66,25 +63,25 @@ export default function StockLedgerPage() {
       .finally(() => { if (requestId === latestLoad.current) setBusy(false) })
   }, [page, warehouseFilter, movementTypeFilter, search])
 
-  const totalPages = Math.max(1, Math.ceil(total / 25))
+  const hasFilters = Boolean(search || warehouseFilter || movementTypeFilter)
 
   return <section className="page-section">
-    <header className="page-header">
-      <div>
-        <p className="eyebrow">Stock management / movement history</p>
-        <h1>Stock Ledger</h1>
-        <p className="page-subtitle">Complete history of all stock movements across products and warehouses.</p>
-      </div>
-    </header>
+    <PageHeader
+      eyebrow="Stock management / movement history"
+      title="Stock Ledger"
+      subtitle="Complete history of all stock movements across products and warehouses."
+    />
     <StatusMessage>{error}</StatusMessage>
 
     <div className="table-frame">
       <div className="table-meta">
         <span>{busy ? 'Loading movements...' : `${total} movement${total === 1 ? '' : 's'}`}</span>
-        <div className="filter-row">
+      </div>
+      <div className="inv-filter-bar">
           <label className="filter-field">
-            Reference
+            <Icon name="search" size={14} /> Reference
             <input
+              type="search"
               value={searchInput}
               onChange={(e) => setSearchInput(e.target.value)}
               placeholder="PI no, invoice no"
@@ -115,12 +112,13 @@ export default function StockLedgerPage() {
               ))}
             </select>
           </label>
-        </div>
       </div>
-      {busy ? <div className="empty-state">Loading movements...</div> : movements.length === 0 ? (
-        <div className="empty-state">
-          {search || warehouseFilter || movementTypeFilter ? 'No movements match your filters.' : 'No stock movements recorded yet.'}
-        </div>
+      {busy ? <div className="loading-state"><Spinner label="Loading movements..." /></div> : movements.length === 0 ? (
+        <EmptyState
+          icon="file"
+          title={hasFilters ? 'No movements match your filters.' : 'No stock movements recorded yet.'}
+          body={hasFilters ? 'Try a different reference, warehouse or movement type.' : 'Movements appear here as soon as stock is purchased, sold, adjusted or transferred.'}
+        />
       ) : (
         <div className="table-scroll">
           <table>
@@ -132,14 +130,15 @@ export default function StockLedgerPage() {
                 <th>Type</th>
                 <th>Reference</th>
                 <th>Warehouse</th>
-                <th style={{ textAlign: 'right' }}>Qty Change</th>
-                <th style={{ textAlign: 'right' }}>Unit Cost</th>
+                <th className="stock-num">Qty Change</th>
+                <th className="stock-num">Unit Cost</th>
                 <th>User</th>
               </tr>
             </thead>
             <tbody>
               {movements.map((movement) => {
                 const isReversal = movement.movement_type.includes('REVERSAL')
+                const increase = Number(movement.quantity_change) >= 0
                 return (
                   <tr key={movement.id} className={isReversal ? 'archived-row' : ''}>
                     <td>{new Date(movement.created_at).toLocaleString('en-IN')}</td>
@@ -152,10 +151,10 @@ export default function StockLedgerPage() {
                     </td>
                     <td><code>{movement.reference || '-'}</code></td>
                     <td>{movement.warehouse_name}</td>
-                    <td style={{ textAlign: 'right', color: Number(movement.quantity_change) >= 0 ? '#16a34a' : '#dc2626' }}>
-                      <strong>{Number(movement.quantity_change) >= 0 ? '+' : ''}{formatQuantity(movement.quantity_change, 'piece')}</strong>
+                    <td className={`stock-num ${increase ? 'qty-in' : 'qty-out'}`}>
+                      <strong>{increase ? '+' : ''}{formatQuantity(movement.quantity_change, 'piece')}</strong>
                     </td>
-                    <td style={{ textAlign: 'right' }}>{movement.unit_cost ? money(movement.unit_cost) : '-'}</td>
+                    <td className="stock-num">{movement.unit_cost ? money(movement.unit_cost) : '-'}</td>
                     <td>{movement.created_by_username || '-'}</td>
                   </tr>
                 )
@@ -164,23 +163,7 @@ export default function StockLedgerPage() {
           </table>
         </div>
       )}
-      <div className="table-meta pager" role="navigation" aria-label="Ledger pagination">
-        <button
-          className="pager-button"
-          onClick={() => setPage((c) => Math.max(1, c - 1))}
-          disabled={!hasPrevious || busy}
-        >
-          ← Previous
-        </button>
-        <span>Page {page} of {totalPages}{total > 0 ? ` · ${total} movements` : ''}</span>
-        <button
-          className="pager-button"
-          onClick={() => setPage((c) => c + 1)}
-          disabled={!hasNext || busy}
-        >
-          Next →
-        </button>
-      </div>
+      <Pagination page={page} count={total} pageSize={25} onPageChange={setPage} />
     </div>
   </section>
 }

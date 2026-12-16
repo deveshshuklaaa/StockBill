@@ -10,7 +10,7 @@
 // The UI must never compute outstanding/available credit itself: these
 // tests assert the exact backend values flow through unchanged.
 
-import { render, screen, waitFor } from '@testing-library/react'
+import { render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { MemoryRouter, Route, Routes } from 'react-router-dom'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
@@ -18,6 +18,8 @@ import CustomersPage from '../pages/CustomersPage'
 import CustomerDetailPage from '../pages/CustomerDetailPage'
 import * as customersApi from '../api/customers'
 import * as client from '../api/client'
+import { ToastProvider } from '../components/Toast'
+import { ConfirmProvider } from '../hooks/useConfirm'
 
 const useAuth = vi.hoisted(() => vi.fn(() => ({ user: { id: 1, username: 'tester', role: 'admin' }, token: 'tok', loading: false })))
 vi.mock('../context/AuthContext', () => ({ useAuth }))
@@ -123,12 +125,16 @@ function mountPage(ui, { role = 'admin', route = '/customers' } = {}) {
   mockUser = role ? { id: 1, username: 'tester', role } : null
   useAuth.mockImplementation(() => ({ user: mockUser, token: 'tok', loading: false }))
   return render(
-    <MemoryRouter initialEntries={[route]}>
-      <Routes>
-        <Route path="/customers" element={ui === 'list' ? <CustomersPage /> : undefined} />
-        <Route path="/customers/:id" element={ui === 'detail' ? <CustomerDetailPage /> : undefined} />
-      </Routes>
-    </MemoryRouter>
+    <ToastProvider>
+      <ConfirmProvider>
+        <MemoryRouter initialEntries={[route]}>
+          <Routes>
+            <Route path="/customers" element={ui === 'list' ? <CustomersPage /> : undefined} />
+            <Route path="/customers/:id" element={ui === 'detail' ? <CustomerDetailPage /> : undefined} />
+          </Routes>
+        </MemoryRouter>
+      </ConfirmProvider>
+    </ToastProvider>
   )
 }
 
@@ -354,6 +360,115 @@ describe('CustomersPage', () => {
     await waitFor(() => {
       expect(screen.queryByRole('heading', { name: 'Add customer', level: 2 })).not.toBeInTheDocument()
     })
+  })
+
+  it('blocks saving a customer with an invalid GSTIN and shows the reason under the field', async () => {
+    window.HTMLElement.prototype.scrollIntoView = vi.fn()
+    vi.spyOn(customersApi, 'fetchCustomers').mockResolvedValue(LIST_PAGE_1)
+    const postSpy = vi.spyOn(client.default, 'post').mockResolvedValue({ data: { id: 26 } })
+
+    const user = userEvent.setup()
+    mountPage('list')
+    await screen.findByText('J K Traders')
+    await user.click(screen.getByRole('button', { name: 'Add customer' }))
+
+    await user.type(screen.getByLabelText(/Customer name/i), 'Bad GSTIN Traders')
+    await user.type(screen.getByLabelText(/GSTIN/i), '27AAAAA1111A1Z1')
+    await user.click(screen.getByRole('button', { name: 'Save customer' }))
+
+    expect(await screen.findByText('GSTIN check digit is wrong')).toBeInTheDocument()
+    expect(screen.getByLabelText(/GSTIN/i)).toHaveAttribute('aria-invalid', 'true')
+    expect(screen.getByLabelText(/GSTIN/i)).toHaveFocus()
+    expect(postSpy).not.toHaveBeenCalled()
+    // The form stays open with what was typed.
+    expect(screen.getByLabelText(/Customer name/i).value).toBe('Bad GSTIN Traders')
+  })
+
+  it('validates phone, pincode and credit fields on blur', async () => {
+    window.HTMLElement.prototype.scrollIntoView = vi.fn()
+    vi.spyOn(customersApi, 'fetchCustomers').mockResolvedValue(LIST_PAGE_1)
+    const user = userEvent.setup()
+    mountPage('list')
+    await screen.findByText('J K Traders')
+    await user.click(screen.getByRole('button', { name: 'Add customer' }))
+
+    await user.type(screen.getByLabelText(/Phone/i), '12345')
+    await user.tab()
+    expect(await screen.findByText('Enter a 10-digit mobile or a landline with STD code')).toBeInTheDocument()
+    await user.type(screen.getByLabelText(/Pincode/i), '0123')
+    await user.tab()
+    expect(await screen.findByText('Pincode must be 6 digits')).toBeInTheDocument()
+  })
+
+  it('marks required fields and shows example placeholders', async () => {
+    window.HTMLElement.prototype.scrollIntoView = vi.fn()
+    vi.spyOn(customersApi, 'fetchCustomers').mockResolvedValue(LIST_PAGE_1)
+    const user = userEvent.setup()
+    mountPage('list')
+    await screen.findByText('J K Traders')
+    await user.click(screen.getByRole('button', { name: 'Add customer' }))
+
+    expect(screen.getByLabelText(/Customer name/i)).toBeRequired()
+    expect(screen.getByPlaceholderText('27AAPFU0939F1ZV')).toBeInTheDocument()
+    expect(screen.getByPlaceholderText('9876543210')).toBeInTheDocument()
+    expect(screen.getByPlaceholderText('411001')).toBeInTheDocument()
+    expect(screen.getByPlaceholderText('50000')).toBeInTheDocument()
+    expect(screen.getByPlaceholderText('30')).toBeInTheDocument()
+  })
+
+  it('asks for confirmation before archiving and only then calls the API', async () => {
+    vi.spyOn(customersApi, 'fetchCustomers').mockResolvedValue(LIST_PAGE_1)
+    const deleteSpy = vi.spyOn(client.default, 'delete').mockResolvedValue({})
+    const confirmSpy = vi.spyOn(window, 'confirm')
+
+    const user = userEvent.setup()
+    mountPage('list')
+    await screen.findByText('J K Traders')
+
+    // Cancel: nothing is archived.
+    await user.click(screen.getByRole('button', { name: /Archive/ }))
+    const dialog = await screen.findByRole('alertdialog')
+    expect(dialog).toHaveTextContent('Archive J K Traders?')
+    await user.click(screen.getByRole('button', { name: 'Cancel' }))
+    expect(deleteSpy).not.toHaveBeenCalled()
+
+    // Confirm: the customer is archived and the list reloads.
+    await user.click(screen.getByRole('button', { name: /Archive/ }))
+    await screen.findByRole('alertdialog')
+    await user.click(within(screen.getByRole('alertdialog')).getByRole('button', { name: 'Archive' }))
+    await waitFor(() => expect(deleteSpy).toHaveBeenCalledWith('/customers/21/'))
+    expect(await screen.findByText('J K Traders archived.')).toBeInTheDocument()
+    expect(customersApi.fetchCustomers.mock.calls.length).toBeGreaterThan(1)
+    expect(confirmSpy).not.toHaveBeenCalled()
+  })
+
+  it('paginates the list and requests the next page', async () => {
+    const user = userEvent.setup()
+    const many = { count: 60, next: 'x', previous: null, results: LIST_PAGE_1.results }
+    const fetchSpy = vi.spyOn(customersApi, 'fetchCustomers').mockResolvedValue(many)
+    mountPage('list')
+    await screen.findByText('J K Traders')
+    expect(screen.getByText('Showing 1–25 of 60')).toBeInTheDocument()
+    await user.click(screen.getByRole('button', { name: 'Next' }))
+    await waitFor(() => expect(fetchSpy).toHaveBeenLastCalledWith(expect.objectContaining({ page: 2 })))
+  })
+
+  it('maps a server 400 onto the matching field', async () => {
+    window.HTMLElement.prototype.scrollIntoView = vi.fn()
+    vi.spyOn(customersApi, 'fetchCustomers').mockResolvedValue(LIST_PAGE_1)
+    vi.spyOn(client.default, 'post').mockRejectedValue({
+      isAxiosError: true,
+      response: { status: 400, data: { name: ['A customer with this name already exists.'] } },
+    })
+    const user = userEvent.setup()
+    mountPage('list')
+    await screen.findByText('J K Traders')
+    await user.click(screen.getByRole('button', { name: 'Add customer' }))
+    await user.type(screen.getByLabelText(/Customer name/i), 'J K Traders')
+    await user.click(screen.getByRole('button', { name: 'Save customer' }))
+    const messages = await screen.findAllByText('A customer with this name already exists.')
+    expect(messages.length).toBeGreaterThan(0)
+    expect(screen.getByLabelText(/Customer name/i)).toHaveAttribute('aria-invalid', 'true')
   })
 })
 

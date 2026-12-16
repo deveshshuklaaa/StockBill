@@ -1,0 +1,90 @@
+/* Stock: warehouse transfers, adjustments, opening stock, stock values, detail cards. */
+.stock-value { font-family: var(--font-mono); }
+.stock-value.low { color: var(--status-warning-text); }
+.stock-value em { font: var(--fw-medium) var(--fs-xs) var(--font-sans); background: var(--status-warning-bg); margin-left: var(--sp-2); padding: 3px 6px; font-style: normal; border-radius: var(--r-sm); }
+
+/* Numbers: right-aligned, tabular figures. */
+.stock-num { text-align: right; font-variant-numeric: tabular-nums; }
+input.stock-num { text-align: right; }
+.qty-in { color: var(--status-success-text); }
+.qty-out { color: var(--status-danger-text); }
+.stock-emphasis { font-size: var(--fs-lg); font-weight: var(--fw-bold); }
+.stock-muted { color: var(--color-text-subtle); }
+
+/* Secondary text under a value. */
+.stock-meta { display: block; margin-top: var(--sp-1); color: var(--color-text-muted); font-size: var(--fs-xs); }
+.stock-meta-inline { display: inline; margin-left: var(--sp-2); margin-top: 0; }
+.stock-meta-warning { color: var(--status-warning-text); }
+.stock-link { font-weight: var(--fw-semibold); color: var(--color-primary); text-decoration: none; }
+.stock-link:hover { color: var(--color-primary-hover); text-decoration: underline; }
+.stock-crumb { color: inherit; text-decoration: none; }
+.stock-crumb:hover { text-decoration: underline; }
+.inv-section-title { margin: var(--sp-6) 0 var(--sp-3); font-size: var(--fs-lg); font-weight: var(--fw-semibold); }
+
+/* Summary / detail cards. */
+.stock-summary { display: grid; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); gap: var(--sp-4); margin-bottom: var(--sp-6); }
+.info-card { background: var(--color-surface); border: 1px solid var(--color-border); border-radius: var(--r-lg); padding: var(--sp-4) var(--sp-5); min-width: 0; }
+.info-card h3 { margin: 0; font-size: var(--fs-md); font-weight: var(--fw-semibold); color: var(--color-text); }
+.info-label { display: block; color: var(--color-text-muted); font: var(--fw-medium) var(--fs-xs) var(--font-mono); text-transform: uppercase; letter-spacing: .08em; }
+.info-value { margin-top: var(--sp-1); font-size: var(--fs-md); font-weight: var(--fw-semibold); color: var(--color-text); overflow-wrap: anywhere; }
+.info-sub { margin-top: var(--sp-1); color: var(--color-text-muted); font-size: var(--fs-sm); }
+.detail-cards-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); gap: var(--sp-5); margin-bottom: var(--sp-6); }
+.detail-stack { display: flex; flex-direction: column; gap: var(--sp-3); margin-top: var(--sp-3); }
+.stock-detail-card { padding: var(--sp-5); margin-bottom: var(--sp-5); }
+.stock-detail-card .inv-section-title { margin-top: 0; }
+.stock-detail-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: var(--sp-5); }
+.stock-detail-grid .stock-meta:first-child { margin-top: 0; }
+.stock-block { margin-bottom: var(--sp-6); }
+
+/* Informational banner (immutable records). */
+.stock-banner { display: flex; align-items: flex-start; gap: var(--sp-2); padding: var(--sp-3) var(--sp-4); margin-bottom: var(--sp-5); background: var(--status-info-bg); border: 1px solid var(--color-primary-border); border-radius: var(--r-md); color: var(--status-info-text); font-size: var(--fs-sm); }
+.stock-banner .ui-icon { flex: none; margin-top: 2px; }
+
+/* Adjustment product picker and read-outs. */
+.stock-selected-product { display: flex; align-items: center; justify-content: space-between; gap: var(--sp-3); flex-wrap: wrap; padding: var(--sp-3) var(--sp-4); background: var(--color-surface); border: 1px solid var(--color-border); border-radius: var(--r-md); }
+.stock-readout { display: flex; align-items: center; min-height: var(--control-h); padding: 0 var(--sp-3); background: var(--color-surface-alt); border: 1px solid var(--color-border); border-radius: var(--r-md); font-weight: var(--fw-semibold); font-size: var(--fs-sm); }
+.product-search.full-width { position: relative; }
+
+/* Live calculation / valuation preview (adjustments, opening stock). */
+.adj-preview { margin: var(--sp-5) 0 0; padding: var(--sp-5); background: var(--status-success-bg); border: 1px solid var(--color-primary-border); border-radius: var(--r-lg); }
+.adj-preview.is-invalid { background: var(--status-danger-bg); border-color: var(--color-danger-border); }
+.adj-preview h3 { margin: 0 0 var(--sp-3); font-size: var(--fs-md); font-weight: var(--fw-semibold); color: var(--status-success-text); }
+.adj-preview.is-invalid h3 { color: var(--status-danger-text); }
+.adj-preview-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(160px, 1fr)); gap: var(--sp-4); }
+.adj-preview-label { display: block; color: var(--color-text-muted); font-size: var(--fs-xs); }
+.adj-preview-value { margin-top: var(--sp-1); font-weight: var(--fw-semibold); text-align: left; }
+.adj-preview-strong { font-weight: var(--fw-bold); font-size: var(--fs-md); }
+.adj-preview-message { margin: 0; font-size: var(--fs-sm); color: var(--status-danger-text); }
+.adj-preview-message.stock-muted { color: var(--color-text-muted); }
+.adj-preview .status-message { margin: var(--sp-3) 0 0; }
+.preview-banner { margin-top: var(--sp-5); }
+
+/* Transfer detail ledger note. */
+.stock-ledger-note { margin-top: var(--sp-5); }
+
+/* Transfer form: product search spacing. */
+.transfer-search-spaced { margin-top: var(--sp-3); }
+.stock-summary-warning { color: var(--color-accent); }
+
+/* Transfer line editor. */
+.invoice-line.new-transfer-line { grid-template-columns: 18px minmax(120px, 1.5fr) minmax(96px, 120px) 62px 70px 64px 84px 32px; gap: 6px; min-width: 560px; }
+.new-transfer-line .line-product-stock.is-short { color: var(--status-warning-text); }
+.new-transfer-line input { text-align: right; padding: 0 6px; font-weight: var(--fw-medium); font-variant-numeric: tabular-nums; }
+.new-transfer-line .line-val-display { justify-content: flex-end; color: var(--color-text); font-variant-numeric: tabular-nums; }
+.new-transfer-line .line-field-total .line-val-display { font-size: var(--fs-sm); }
+.new-transfer-line .line-field-remove { align-items: center; }
+.new-transfer-line .line-field-remove .remove-line { padding: 0; width: var(--control-h-sm); }
+.new-transfer-line .stock-warning { grid-column: 2 / -1; }
+
+@media (max-width: 560px) {
+  .stock-summary { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+
+  /* Line editor stacks: product on its own row, then unit | qty | pieces, then cost | value | remove. */
+  .invoice-line.new-transfer-line { grid-template-columns: repeat(3, minmax(0, 1fr)); min-width: 0; gap: var(--sp-2); }
+  .new-transfer-line .line-number { display: none; }
+  .new-transfer-line .line-product { grid-column: 1 / -1; }
+  .new-transfer-line .line-field-remove { align-items: flex-end; }
+  .new-transfer-line .stock-warning { grid-column: 1 / -1; }
+  .stock-selected-product .btn { width: 100%; }
+}
+.stock-detail-grid strong { display: block; }

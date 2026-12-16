@@ -10,7 +10,7 @@
 // The UI must never filter purchase history client-side or invent supplier
 // fields; these tests assert the backend payload flows through unchanged.
 
-import { render, screen, waitFor } from '@testing-library/react'
+import { render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { MemoryRouter, Route, Routes } from 'react-router-dom'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
@@ -18,6 +18,8 @@ import SuppliersPage from '../pages/SuppliersPage'
 import SupplierDetailPage from '../pages/SupplierDetailPage'
 import * as suppliersApi from '../api/suppliers'
 import * as client from '../api/client'
+import { ToastProvider } from '../components/Toast'
+import { ConfirmProvider } from '../hooks/useConfirm'
 
 const useAuth = vi.hoisted(() => vi.fn(() => ({ user: { id: 1, username: 'tester', role: 'admin' }, token: 'tok', loading: false })))
 vi.mock('../context/AuthContext', () => ({ useAuth }))
@@ -88,13 +90,17 @@ function mountPage(ui, { role = 'admin', route = '/suppliers' } = {}) {
   mockUser = role ? { id: 1, username: 'tester', role } : null
   useAuth.mockImplementation(() => ({ user: mockUser, token: 'tok', loading: false }))
   return render(
-    <MemoryRouter initialEntries={[route]}>
-      <Routes>
-        <Route path="/suppliers" element={ui === 'list' ? <SuppliersPage /> : undefined} />
-        <Route path="/suppliers/:id" element={ui === 'detail' ? <SupplierDetailPage /> : undefined} />
-        <Route path="/purchases/:id" element={<div>purchase detail page</div>} />
-      </Routes>
-    </MemoryRouter>
+    <ToastProvider>
+      <ConfirmProvider>
+        <MemoryRouter initialEntries={[route]}>
+          <Routes>
+            <Route path="/suppliers" element={ui === 'list' ? <SuppliersPage /> : undefined} />
+            <Route path="/suppliers/:id" element={ui === 'detail' ? <SupplierDetailPage /> : undefined} />
+            <Route path="/purchases/:id" element={<div>purchase detail page</div>} />
+          </Routes>
+        </MemoryRouter>
+      </ConfirmProvider>
+    </ToastProvider>
   )
 }
 
@@ -157,13 +163,13 @@ describe('SuppliersPage', () => {
     const captured = []
     vi.spyOn(suppliersApi, 'fetchSuppliers').mockImplementation(async (params = {}) => {
       captured.push(params)
-      return { count: 30, next: 'http://x/?page=2', previous: null, results: LIST_PAGE_1.results }
+      return { count: 60, next: 'http://x/?page=2', previous: null, results: LIST_PAGE_1.results }
     })
 
     mountPage('list')
     await screen.findByText('Alpha Traders Pvt. Ltd.')
 
-    await user.click(screen.getByRole('button', { name: /Next →/ }))
+    await user.click(screen.getByRole('button', { name: /Next/ }))
     await waitFor(() => {
       expect(captured.at(-1).page).toBe(2)
     })
@@ -186,6 +192,76 @@ describe('SuppliersPage', () => {
     mountPage('list', { role: 'staff' })
     await screen.findByText('Only admin users can access this endpoint.')
     expect(document.body.textContent).not.toMatch(/0:/)
+  })
+
+  it('blocks submit and shows an error when the GSTIN is invalid', async () => {
+    const user = userEvent.setup()
+    vi.spyOn(suppliersApi, 'fetchSuppliers').mockResolvedValue(LIST_PAGE_1)
+    const createSpy = vi.spyOn(suppliersApi, 'createSupplier').mockResolvedValue({ id: 99 })
+
+    mountPage('list')
+    await screen.findByText('Alpha Traders Pvt. Ltd.')
+    await user.click(screen.getByRole('button', { name: /Add supplier/ }))
+
+    await user.type(screen.getByLabelText(/Supplier name/), 'New Vendor')
+    await user.type(screen.getByLabelText(/^GSTIN/), '27AAAAA0000A1Z0')
+    await user.click(screen.getByRole('button', { name: 'Save supplier' }))
+
+    expect(await screen.findByText(/GSTIN/i, { selector: '.field-error' })).toBeInTheDocument()
+    expect(screen.getByLabelText(/^GSTIN/)).toHaveAttribute('aria-invalid', 'true')
+    expect(createSpy).not.toHaveBeenCalled()
+  })
+
+  it('requires the supplier name and marks it with an asterisk', async () => {
+    const user = userEvent.setup()
+    vi.spyOn(suppliersApi, 'fetchSuppliers').mockResolvedValue(LIST_PAGE_1)
+    const createSpy = vi.spyOn(suppliersApi, 'createSupplier').mockResolvedValue({ id: 99 })
+
+    mountPage('list')
+    await screen.findByText('Alpha Traders Pvt. Ltd.')
+    await user.click(screen.getByRole('button', { name: /Add supplier/ }))
+    const label = screen.getByText('Supplier name').closest('label')
+    expect(within(label).getByText('*')).toBeInTheDocument()
+
+    await user.click(screen.getByRole('button', { name: 'Save supplier' }))
+    expect(await screen.findByText('This field is required')).toBeInTheDocument()
+    expect(createSpy).not.toHaveBeenCalled()
+  })
+
+  it('rejects a malformed phone number and saves a valid supplier', async () => {
+    const user = userEvent.setup()
+    vi.spyOn(suppliersApi, 'fetchSuppliers').mockResolvedValue(LIST_PAGE_1)
+    const createSpy = vi.spyOn(suppliersApi, 'createSupplier').mockResolvedValue({ id: 99 })
+
+    mountPage('list')
+    await screen.findByText('Alpha Traders Pvt. Ltd.')
+    await user.click(screen.getByRole('button', { name: /Add supplier/ }))
+    await user.type(screen.getByLabelText(/Supplier name/), 'New Vendor')
+    await user.type(screen.getByLabelText(/Phone/), '12345')
+    await user.click(screen.getByRole('button', { name: 'Save supplier' }))
+    expect(createSpy).not.toHaveBeenCalled()
+
+    await user.clear(screen.getByLabelText(/Phone/))
+    await user.type(screen.getByLabelText(/Phone/), '9876543210')
+    await user.click(screen.getByRole('button', { name: 'Save supplier' }))
+    await waitFor(() => expect(createSpy).toHaveBeenCalledWith(expect.objectContaining({ name: 'New Vendor', contact_info: '9876543210' })))
+    expect(await screen.findByText('Supplier added.')).toBeInTheDocument()
+  })
+
+  it('maps server field errors onto the form fields', async () => {
+    const user = userEvent.setup()
+    vi.spyOn(suppliersApi, 'fetchSuppliers').mockResolvedValue(LIST_PAGE_1)
+    vi.spyOn(suppliersApi, 'createSupplier').mockRejectedValue({
+      response: { status: 400, data: { name: ['A supplier with this name already exists.'] } },
+    })
+
+    mountPage('list')
+    await screen.findByText('Alpha Traders Pvt. Ltd.')
+    await user.click(screen.getByRole('button', { name: /Add supplier/ }))
+    await user.type(screen.getByLabelText(/Supplier name/), 'Alpha Traders Pvt. Ltd.')
+    await user.click(screen.getByRole('button', { name: 'Save supplier' }))
+
+    expect(await screen.findByText('A supplier with this name already exists.', { selector: '.field-error' })).toBeInTheDocument()
   })
 
   it('hides create and edit actions from staff', async () => {
@@ -250,7 +326,6 @@ describe('SupplierDetailPage', () => {
 
   it('archives through the backend delete endpoint and refreshes state', async () => {
     const user = userEvent.setup()
-    window.confirm = vi.fn(() => true)
     const archiveSpy = vi.spyOn(suppliersApi, 'archiveSupplier')
       .mockResolvedValue({ ...DETAIL, is_active: false })
     vi.spyOn(suppliersApi, 'fetchSupplierPricing').mockResolvedValue({ pricing: [], available_mrps: [] })
@@ -263,6 +338,7 @@ describe('SupplierDetailPage', () => {
     await screen.findByText('Alpha Traders Pvt. Ltd.')
 
     await user.click(screen.getByRole('button', { name: 'Archive supplier' }))
+    await user.click(within(await screen.findByRole('alertdialog')).getByRole('button', { name: 'Archive' }))
     await waitFor(() => {
       expect(archiveSpy).toHaveBeenCalledWith('41')
     })
@@ -270,6 +346,41 @@ describe('SupplierDetailPage', () => {
       expect(screen.getByText('Archived')).toBeInTheDocument()
       expect(screen.getByRole('button', { name: 'Reactivate supplier' })).toBeInTheDocument()
     })
+  })
+
+  it('does not archive when the confirmation is cancelled', async () => {
+    const user = userEvent.setup()
+    const archiveSpy = vi.spyOn(suppliersApi, 'archiveSupplier').mockResolvedValue({ ...DETAIL, is_active: false })
+    vi.spyOn(suppliersApi, 'fetchSupplierPricing').mockResolvedValue({ pricing: [], available_mrps: [] })
+    vi.spyOn(suppliersApi, 'fetchSupplier').mockResolvedValue(DETAIL)
+    vi.spyOn(suppliersApi, 'fetchSupplierPurchases').mockResolvedValue(PURCHASES)
+
+    mountPage('detail', { route: '/suppliers/41' })
+    await screen.findByText('Alpha Traders Pvt. Ltd.')
+
+    await user.click(screen.getByRole('button', { name: 'Archive supplier' }))
+    await user.click(within(await screen.findByRole('alertdialog')).getByRole('button', { name: 'Cancel' }))
+    expect(archiveSpy).not.toHaveBeenCalled()
+    expect(screen.getByText('Active')).toBeInTheDocument()
+  })
+
+  it('blocks the edit form when a changed GSTIN is invalid', async () => {
+    const user = userEvent.setup()
+    vi.spyOn(suppliersApi, 'fetchSupplier').mockResolvedValue(DETAIL)
+    vi.spyOn(suppliersApi, 'fetchSupplierPurchases').mockResolvedValue(PURCHASES)
+    vi.spyOn(suppliersApi, 'fetchSupplierPricing').mockResolvedValue({ pricing: [], available_mrps: [] })
+    const updateSpy = vi.spyOn(suppliersApi, 'updateSupplier').mockResolvedValue(DETAIL)
+
+    mountPage('detail', { route: '/suppliers/41' })
+    await screen.findByText('Alpha Traders Pvt. Ltd.')
+    await user.click(screen.getByRole('button', { name: 'Edit supplier' }))
+    const gstin = screen.getByLabelText(/^GSTIN/)
+    await user.clear(gstin)
+    await user.type(gstin, '27AAAAA0000A1Z0')
+    await user.click(screen.getByRole('button', { name: 'Save changes' }))
+
+    expect(await screen.findByText(/GSTIN/i, { selector: '.field-error' })).toBeInTheDocument()
+    expect(updateSpy).not.toHaveBeenCalled()
   })
 
   it('reactivates through the backend patch endpoint', async () => {
@@ -284,6 +395,7 @@ describe('SupplierDetailPage', () => {
     await screen.findByText('Alpha Traders Pvt. Ltd.')
 
     await user.click(screen.getByRole('button', { name: 'Reactivate supplier' }))
+    await user.click(within(await screen.findByRole('alertdialog')).getByRole('button', { name: 'Reactivate' }))
     await waitFor(() => {
       expect(reactivateSpy).toHaveBeenCalledWith('41')
     })

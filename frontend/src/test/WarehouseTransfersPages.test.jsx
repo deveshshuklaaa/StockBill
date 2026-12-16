@@ -218,16 +218,37 @@ describe('Warehouse Transfers Frontend Suite', () => {
       )
 
       await waitFor(() => {
-        expect(screen.getByLabelText(/Source Warehouse/i)).toBeInTheDocument()
+        expect(screen.getByLabelText(/From warehouse/i)).toBeInTheDocument()
       })
 
       // Set destination to same as source (Main Hub = 1)
-      const destSelect = screen.getByLabelText(/Destination Warehouse/i)
+      const destSelect = screen.getByLabelText(/To warehouse/i)
       await user.selectOptions(destSelect, '1')
 
       expect(
         screen.getByText(/Source and destination warehouses must be different/i)
       ).toBeInTheDocument()
+      expect(destSelect).toHaveAttribute('aria-invalid', 'true')
+    })
+
+    it('blocks the transfer and never calls the API while source and destination are the same', async () => {
+      const user = userEvent.setup()
+      vi.spyOn(purchasesApi, 'searchPurchaseProducts').mockResolvedValue({
+        data: { results: [SAMPLE_PRODUCT_PIECE] },
+      })
+      const createSpy = vi.spyOn(transfersApi, 'createTransfer').mockResolvedValue({ id: 9 })
+
+      renderNewPage()
+      await waitFor(() => expect(screen.getByLabelText(/From warehouse/i)).toHaveValue('1'))
+
+      await addProduct(user, 'Parle', 'Parle-G 100g')
+      await user.type(screen.getByLabelText('Quantity for Parle-G 100g'), '5')
+      await user.selectOptions(screen.getByLabelText(/To warehouse/i), '1')
+
+      const submitBtn = screen.getByRole('button', { name: /Execute Transfer/i })
+      expect(submitBtn).toBeDisabled()
+      await user.click(submitBtn)
+      expect(createSpy).not.toHaveBeenCalled()
     })
 
     it('adds several product rows, converts master boxes, and submits all lines in one request', async () => {
@@ -241,7 +262,7 @@ describe('Warehouse Transfers Frontend Suite', () => {
       })
 
       renderNewPage()
-      await waitFor(() => expect(screen.getByLabelText(/Source Warehouse/i)).toHaveValue('1'))
+      await waitFor(() => expect(screen.getByLabelText(/From warehouse/i)).toHaveValue('1'))
 
       await addProduct(user, 'Chheda', "Chheda's Soya Snax")
       await user.type(screen.getByLabelText("Quantity for Chheda's Soya Snax"), '2')
@@ -313,7 +334,7 @@ describe('Warehouse Transfers Frontend Suite', () => {
       })
 
       renderNewPage()
-      await waitFor(() => expect(screen.getByLabelText(/Source Warehouse/i)).toHaveValue('1'))
+      await waitFor(() => expect(screen.getByLabelText(/From warehouse/i)).toHaveValue('1'))
 
       await addProduct(user, 'Parle', 'Parle-G 100g')
       await user.type(screen.getByLabelText('Quantity for Parle-G 100g'), '15')
@@ -336,7 +357,7 @@ describe('Warehouse Transfers Frontend Suite', () => {
       })
 
       renderNewPage()
-      await waitFor(() => expect(screen.getByLabelText(/Source Warehouse/i)).toHaveValue('1'))
+      await waitFor(() => expect(screen.getByLabelText(/From warehouse/i)).toHaveValue('1'))
 
       await addProduct(user, 'Parle', 'Parle-G 100g')
       await user.type(screen.getByLabelText('Quantity for Parle-G 100g'), '5')

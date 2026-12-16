@@ -1,0 +1,32 @@
+:root { font-family: var(--font-sans); font-size: 16px; color: var(--color-text); background: var(--color-bg); font-synthesis: none; text-rendering: optimizeLegibility; }
+* { box-sizing: border-box; }
+body { margin: 0; min-width: 320px; font-size: var(--fs-base); line-height: 1.45; }
+button, input, select, textarea { font: inherit; }
+button { cursor: pointer; }
+a { color: var(--color-primary); }
+h1, h2, h3 { color: var(--color-text); }
+
+/* Keyboard focus: one visible ring everywhere. */
+:focus-visible { outline: 2px solid var(--focus-ring-color); outline-offset: 2px; }
+input:focus-visible, select:focus-visible, textarea:focus-visible { outline: none; }
+
+::placeholder { color: var(--color-text-subtle); opacity: 1; }
+
+/* Screen reader only utility */
+.sr-only { position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden; clip: rect(0, 0, 0, 0); white-space: nowrap; border-width: 0; }
+.nowrap { white-space: nowrap; }
+.full-width { width: 100%; }
+
+/* Numeric input spinner suppression for quantity, rate, and discount fields */
+input.no-spinner::-webkit-outer-spin-button,
+input.no-spinner::-webkit-inner-spin-button { -webkit-appearance: none; margin: 0; }
+input.no-spinner { -moz-appearance: textfield; appearance: textfield; }
+
+/* Sidebar scrollbar: thin, translucent light-teal thumb on the dark sidebar. */
+.sidebar .primary-nav { scrollbar-width: thin; scrollbar-color: var(--color-sidebar-thumb) transparent; }
+.sidebar .primary-nav::-webkit-scrollbar { width: 6px; }
+.sidebar .primary-nav::-webkit-scrollbar-track { background: transparent; }
+.sidebar .primary-nav::-webkit-scrollbar-thumb { background: var(--color-sidebar-thumb); border-radius: 3px; }
+.sidebar .primary-nav::-webkit-scrollbar-thumb:hover { background: var(--color-sidebar-thumb-hover); }
+
+@media (prefers-reduced-motion: reduce) { * { animation-duration: .01ms !important; transition-duration: .01ms !important; } }

@@ -154,7 +154,7 @@ describe('Opening Stock Frontend Flow', () => {
       expect(screen.getByText('OS/26-27/0001')).toBeInTheDocument()
     })
 
-    expect(screen.queryByRole('link', { name: /\+ New Opening Stock/i })).not.toBeInTheDocument()
+    expect(screen.queryByRole('link', { name: /New Opening Stock/i })).not.toBeInTheDocument()
   })
 
   it('calculates preview and allows admin to create opening stock', async () => {
@@ -173,16 +173,16 @@ describe('Opening Stock Frontend Flow', () => {
     })
 
     // Fill form
-    const whSelect = screen.getByLabelText(/Warehouse \*/i)
+    const whSelect = screen.getByLabelText(/^Warehouse/i)
     await user.selectOptions(whSelect, '1')
 
-    const productSelect = screen.getByLabelText(/Product \*/i)
+    const productSelect = screen.getByLabelText(/^Product/i)
     await user.selectOptions(productSelect, '10')
 
-    const unitSelect = screen.getByLabelText(/Unit of Entry \*/i)
+    const unitSelect = screen.getByLabelText(/Unit of Entry/i)
     await user.selectOptions(unitSelect, 'master box')
 
-    const qtyInput = screen.getByLabelText(/Entered Quantity \*/i)
+    const qtyInput = screen.getByLabelText(/Entered Quantity/i)
     fireEvent.change(qtyInput, { target: { value: '5' } })
 
     const costInput = screen.getByLabelText(/Cost per Piece/i)

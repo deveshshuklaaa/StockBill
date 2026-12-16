@@ -3,6 +3,7 @@ import { Link, useParams } from 'react-router-dom'
 import { apiErrorMessage } from '../api/client'
 import { fetchTransfer } from '../api/transfers'
 import StatusMessage from '../components/StatusMessage'
+import { Icon, Spinner, StatusBadge } from '../components/ui'
 import { formatQuantityWithUnit } from '../utils/format'
 
 function money(value) {
@@ -27,7 +28,7 @@ export default function WarehouseTransferDetailPage() {
   if (busy) {
     return (
       <section className="page-section">
-        <div className="empty-state">Loading warehouse transfer...</div>
+        <div className="loading-state"><Spinner label="Loading warehouse transfer..." /></div>
       </section>
     )
   }
@@ -36,7 +37,7 @@ export default function WarehouseTransferDetailPage() {
     return (
       <section className="page-section">
         <StatusMessage>{error || 'Warehouse transfer not found.'}</StatusMessage>
-        <Link className="quiet-button" to="/inventory/transfers">Back to transfers</Link>
+        <Link className="btn btn-secondary" to="/inventory/transfers"><Icon name="arrow-left" size={16} /> Back to transfers</Link>
       </section>
     )
   }
@@ -47,7 +48,7 @@ export default function WarehouseTransferDetailPage() {
   return (
     <section className="page-section invoice-detail-page">
       <header className="detail-toolbar">
-        <Link className="quiet-button" to="/inventory/transfers">← Warehouse transfers</Link>
+        <Link className="btn btn-ghost" to="/inventory/transfers"><Icon name="arrow-left" size={16} /> Warehouse transfers</Link>
       </header>
 
       <div className="print-sheet">
@@ -60,7 +61,7 @@ export default function WarehouseTransferDetailPage() {
             </p>
           </div>
           <div className="detail-status">
-            <span>Completed</span>
+            <StatusBadge status="COMPLETED" />
             <strong>{transfer.reason}</strong>
           </div>
         </div>
@@ -122,7 +123,7 @@ export default function WarehouseTransferDetailPage() {
           <strong>{money(transfer.transfer_value)}</strong>
         </div>
 
-        <p className="inline-note" style={{ marginTop: 22 }}>
+        <p className="inline-note stock-ledger-note">
           Stock ledger: {lines.length} × WAREHOUSE_TRANSFER_OUT from {transfer.source_warehouse_name} and{' '}
           {lines.length} × WAREHOUSE_TRANSFER_IN to {transfer.destination_warehouse_name}, at each product&apos;s
           average cost. Company stock and value are unchanged. This record is append-only; correct it with another

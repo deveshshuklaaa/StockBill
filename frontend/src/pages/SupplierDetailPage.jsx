@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 import { Link, useParams } from 'react-router-dom'
-import { apiErrorMessage, apiForbiddenMessage } from '../api/client'
+import { apiErrorMessage } from '../api/client'
 import {
   archiveSupplier,
   deleteSupplierPricing,
@@ -13,19 +13,36 @@ import {
 } from '../api/suppliers'
 import StatusMessage from '../components/StatusMessage'
 import SupplierReturnsPanel from '../components/SupplierReturnsPanel'
+import { useToast } from '../components/Toast'
+import { EmptyState, Field, Icon, Pagination, Spinner, StatusBadge } from '../components/ui'
 import { useAuth } from '../context/AuthContext'
+import { useConfirm } from '../hooks/useConfirm'
+import { mapFieldErrors } from '../utils/formErrors'
+import { gstin as gstinRule, gstinMatchesState, maxDecimals, contactPhone, keepSaved, positiveNumber, required, stateCode as stateCodeRule, validateForm } from '../utils/validators'
+import { formatDate } from '../utils/format'
 
 function money(value) { return `₹${Number(value || 0).toLocaleString('en-IN', { minimumFractionDigits: 2 })}` }
 
-const STATE_BADGE = {
-  DRAFT: 'type-chip',
-  POSTED: 'tax-chip',
-  CANCELLED: 'state-cancelled',
+// 2026-09-12 -> 12-09-2026
+// A GSTIN already on file is not re-validated until the user changes it, so
+// legacy records can still have their other details edited.
+function supplierRules(savedGstin = '', savedContact = '') {
+  return {
+    name: [required],
+    contact_info: [keepSaved(savedContact, contactPhone)],
+    gstin: [(v) => (typeof v === 'string' && v.toUpperCase() === String(savedGstin || '').toUpperCase() ? null : gstinRule(typeof v === 'string' ? v.toUpperCase() : v))],
+    state_code: [stateCodeRule, (v, values) => gstinMatchesState(values.gstin?.toUpperCase?.(), v)],
+  }
 }
+const FIELD_ORDER = ['name', 'contact_info', 'gstin', 'state', 'state_code', 'address']
+const RATE_RULES = [positiveNumber, maxDecimals(2)]
+const PAGE_SIZE = 25
 
 export default function SupplierDetailPage() {
   const { id } = useParams()
   const { user } = useAuth()
+  const toast = useToast()
+  const confirm = useConfirm()
   const isAdmin = user?.role === 'admin'
 
   const [supplier, setSupplier] = useState(null)
@@ -35,8 +52,6 @@ export default function SupplierDetailPage() {
   const [purchases, setPurchases] = useState([])
   const [purchasePage, setPurchasePage] = useState(1)
   const [purchaseTotal, setPurchaseTotal] = useState(0)
-  const [purchaseHasNext, setPurchaseHasNext] = useState(false)
-  const [purchaseHasPrevious, setPurchaseHasPrevious] = useState(false)
   const [purchasesBusy, setPurchasesBusy] = useState(true)
   const latestHistoryLoad = useRef(0)
 
@@ -44,13 +59,14 @@ export default function SupplierDetailPage() {
   const [form, setForm] = useState({
     name: '', contact_info: '', gstin: '', address: '', state: '', state_code: '',
   })
+  const [fieldErrors, setFieldErrors] = useState({})
+  const [slabErrors, setSlabErrors] = useState({})
 
   // Supplier MRP Purchase Pricing state
   const [pricingData, setPricingData] = useState(null)
   const [pricingLoading, setPricingLoading] = useState(true)
   const [pricingDrafts, setPricingDrafts] = useState({})
   const [pricingSaving, setPricingSaving] = useState({})
-  const [pricingMsg, setPricingMsg] = useState('')
   const [pricingError, setPricingError] = useState('')
   const [showAddCustomSlab, setShowAddCustomSlab] = useState(false)
   const [customMrp, setCustomMrp] = useState('')
@@ -88,24 +104,31 @@ export default function SupplierDetailPage() {
   }, [id])
 
   async function savePricingSlab(mrp, rateValue) {
-    const rateNum = Number(rateValue)
-    if (!rateNum || rateNum <= 0) {
-      setPricingError(`Please enter a valid rate greater than 0 for MRP ₹${Number(mrp).toFixed(2)}.`)
-      return
-    }
     const mrpStr = Number(mrp).toFixed(2)
+    const problem = rateValue === '' || rateValue == null ? 'Enter a rate' : (RATE_RULES.map((rule) => rule(rateValue)).find(Boolean) || '')
+    if (problem || !(Number(rateValue) > 0)) {
+      const message = `Please enter a valid rate greater than 0 for MRP ₹${mrpStr}.`
+      setSlabErrors((prev) => ({ ...prev, [mrpStr]: problem || 'Must be greater than 0' }))
+      setPricingError(message)
+      return false
+    }
+    const rateNum = Number(rateValue)
+    setSlabErrors((prev) => ({ ...prev, [mrpStr]: '' }))
     setPricingSaving((prev) => ({ ...prev, [mrpStr]: true }))
     setPricingError('')
-    setPricingMsg('')
     try {
       await saveSupplierPricing(id, {
         mrp: Number(mrp),
         rate_per_piece: rateNum,
       })
-      setPricingMsg(`Saved rate ₹${rateNum.toFixed(2)}/pc for MRP ₹${mrpStr}.`)
+      toast.success(`Saved rate ₹${rateNum.toFixed(2)}/pc for MRP ₹${mrpStr}.`)
       await loadPricing()
+      return true
     } catch (err) {
-      setPricingError(apiErrorMessage(err))
+      const message = apiErrorMessage(err)
+      setPricingError(message)
+      toast.error(message)
+      return false
     } finally {
       setPricingSaving((prev) => ({ ...prev, [mrpStr]: false }))
     }
@@ -115,13 +138,14 @@ export default function SupplierDetailPage() {
     const mrpStr = Number(mrp).toFixed(2)
     setPricingSaving((prev) => ({ ...prev, [mrpStr]: true }))
     setPricingError('')
-    setPricingMsg('')
     try {
       await deleteSupplierPricing(id, pricingId)
-      setPricingMsg(`Removed pricing for MRP ₹${mrpStr}.`)
+      toast.success(`Removed pricing for MRP ₹${mrpStr}.`)
       await loadPricing()
     } catch (err) {
-      setPricingError(apiErrorMessage(err))
+      const message = apiErrorMessage(err)
+      setPricingError(message)
+      toast.error(message)
     } finally {
       setPricingSaving((prev) => ({ ...prev, [mrpStr]: false }))
     }
@@ -137,7 +161,8 @@ export default function SupplierDetailPage() {
       setPricingError('Enter a valid purchase rate per piece greater than 0.')
       return
     }
-    await savePricingSlab(customMrp, customRate)
+    const saved = await savePricingSlab(customMrp, customRate)
+    if (!saved) return
     setCustomMrp('')
     setCustomRate('')
     setShowAddCustomSlab(false)
@@ -153,8 +178,6 @@ export default function SupplierDetailPage() {
         if (requestId !== latestHistoryLoad.current) return
         setPurchases(data.results || [])
         setPurchaseTotal(Number(data.count ?? 0))
-        setPurchaseHasNext(Boolean(data.next))
-        setPurchaseHasPrevious(Boolean(data.previous))
       })
       .catch((err) => {
         if (requestId !== latestHistoryLoad.current) return
@@ -177,146 +200,139 @@ export default function SupplierDetailPage() {
       state: supplier.state || '',
       state_code: supplier.state_code || '',
     })
+    setFieldErrors({})
     setShowForm(true)
+  }
+
+  function changeField(name, value) {
+    setForm((current) => ({ ...current, [name]: value }))
+    if (fieldErrors[name]) setFieldErrors((current) => ({ ...current, [name]: '' }))
+  }
+
+  function checkField(name) {
+    const all = validateForm(form, supplierRules(supplier?.gstin, supplier?.contact_info))
+    setFieldErrors((current) => {
+      const next = { ...current, [name]: all[name] || '' }
+      if (name === 'gstin' || name === 'state_code') next.state_code = all.state_code || ''
+      return next
+    })
   }
 
   async function submitUpdate(event) {
     event.preventDefault()
-    if (!form.name.trim()) { setError('Supplier name is required.'); return }
-    setBusy(true); setError('')
+    const problems = validateForm(form, supplierRules(supplier?.gstin, supplier?.contact_info))
+    setFieldErrors(problems)
+    setError('')
+    const firstInvalid = FIELD_ORDER.find((name) => problems[name])
+    if (firstInvalid) { document.getElementById(`edit-supplier-${firstInvalid}`)?.focus(); return }
+    setBusy(true)
     try {
-      const updated = await updateSupplier(id, form)
+      const updated = await updateSupplier(id, { ...form, name: form.name.trim(), gstin: form.gstin.trim().toUpperCase() })
       setSupplier(updated)
       setShowForm(false)
+      toast.success('Supplier updated.')
     } catch (err) {
-      setError(apiErrorMessage(err))
+      const mapped = mapFieldErrors(err)
+      setFieldErrors(mapped.fieldErrors)
+      const message = mapped.nonFieldError || (Object.keys(mapped.fieldErrors).length ? '' : apiErrorMessage(err))
+      setError(message)
+      toast.error(message || 'Could not save the supplier. Check the highlighted fields.')
+      const first = FIELD_ORDER.find((name) => mapped.fieldErrors[name])
+      if (first) document.getElementById(`edit-supplier-${first}`)?.focus()
     } finally { setBusy(false) }
   }
 
   async function handleArchiveToggle() {
     const actionLabel = supplier.is_active ? 'archive' : 'reactivate'
-    if (!window.confirm(`Are you sure you want to ${actionLabel} ${supplier.name}?`)) return
+    const ok = await confirm({
+      title: `${supplier.is_active ? 'Archive' : 'Reactivate'} supplier?`,
+      body: `Are you sure you want to ${actionLabel} ${supplier.name}?`,
+      tone: supplier.is_active ? 'danger' : 'default',
+      confirmLabel: supplier.is_active ? 'Archive' : 'Reactivate',
+    })
+    if (!ok) return
     setBusy(true); setError('')
     try {
       const updated = supplier.is_active
         ? await archiveSupplier(id)
         : await reactivateSupplier(id)
       setSupplier(updated)
+      toast.success(supplier.is_active ? 'Supplier archived.' : 'Supplier reactivated.')
     } catch (err) {
-      setError(apiErrorMessage(err))
+      toast.error(apiErrorMessage(err))
     } finally { setBusy(false) }
   }
 
-  if (error && !supplier) return <section className="page-section"><StatusMessage>{error}</StatusMessage><Link className="quiet-button" to="/suppliers">Back to suppliers</Link></section>
-  if (!supplier) return <section className="page-section"><div className="empty-state">Loading supplier...</div></section>
-
-  const purchasePageSize = 25
-  const purchaseTotalPages = Math.max(1, Math.ceil(purchaseTotal / purchasePageSize))
+  if (error && !supplier) return <section className="page-section"><StatusMessage>{error}</StatusMessage><Link className="btn btn-ghost" to="/suppliers"><Icon name="arrow-left" /> Back to suppliers</Link></section>
+  if (!supplier) return <section className="page-section"><div className="empty-state"><Spinner label="Loading supplier..." /></div></section>
 
   return <section className="page-section invoice-detail-page">
-    <header className="detail-toolbar">
-      <Link className="quiet-button" to="/suppliers">← Suppliers</Link>
+    <div className="detail-toolbar">
+      <Link className="btn btn-ghost" to="/suppliers"><Icon name="arrow-left" /> Suppliers</Link>
       <div className="detail-actions">
-        <Link className="quiet-button" to={`/suppliers/${id}/ledger`}>Ledger &amp; payments</Link>
+        <Link className="btn btn-secondary" to={`/suppliers/${id}/ledger`}><Icon name="receipt" /> Ledger &amp; payments</Link>
         {isAdmin && supplier.is_active && !showForm && (
-          <button className="secondary-button" onClick={openEditForm} disabled={busy}>Edit supplier</button>
+          <button type="button" className="btn btn-secondary" onClick={openEditForm} disabled={busy}><Icon name="edit" /> Edit supplier</button>
         )}
         {isAdmin && (
-          <button className="quiet-button danger" onClick={handleArchiveToggle} disabled={busy}>
+          <button type="button" className={`btn ${supplier.is_active ? 'btn-danger' : 'btn-primary'}`} onClick={handleArchiveToggle} disabled={busy}>
             {supplier.is_active ? 'Archive supplier' : 'Reactivate supplier'}
           </button>
         )}
       </div>
-    </header>
+    </div>
 
     <StatusMessage>{error}</StatusMessage>
 
     {showForm && (
-      <form className="record-form" onSubmit={submitUpdate}>
+      <form className="record-form" onSubmit={submitUpdate} noValidate>
         <div className="form-heading">
           <div>
             <p className="eyebrow">Supplier Master</p>
             <h2>Edit {supplier.name}</h2>
           </div>
         </div>
-        <div className="form-grid">
-          <label>
-            Supplier name
-            <input
-              value={form.name}
-              onChange={(e) => setForm({ ...form, name: e.target.value })}
-              required
-            />
-          </label>
-          <label>
-            Contact info
-            <input
-              value={form.contact_info}
-              onChange={(e) => setForm({ ...form, contact_info: e.target.value })}
-              placeholder="Phone, email, or contact person"
-            />
-          </label>
-          <label>
-            GSTIN
-            <input
-              value={form.gstin}
-              onChange={(e) => setForm({ ...form, gstin: e.target.value.toUpperCase() })}
-              placeholder="15-character GSTIN"
-              maxLength={15}
-            />
-          </label>
-          <label>
-            State
-            <input
-              value={form.state}
-              onChange={(e) => setForm({ ...form, state: e.target.value })}
-              placeholder="e.g. Maharashtra"
-            />
-          </label>
-          <label>
-            State code
-            <input
-              value={form.state_code}
-              onChange={(e) => setForm({ ...form, state_code: e.target.value })}
-              placeholder="2-digit code, e.g. 27"
-              maxLength={2}
-            />
-          </label>
-        </div>
-        <div className="form-grid" style={{ marginTop: 12 }}>
-          <label className="full-width">
-            Address
-            <textarea
-              rows={2}
-              value={form.address}
-              onChange={(e) => setForm({ ...form, address: e.target.value })}
-              placeholder="Registered business address"
-            />
-          </label>
+        <div className="form-grid form-grid-3">
+          <Field label="Supplier name" required error={fieldErrors.name}>
+            <input id="edit-supplier-name" value={form.name} onChange={(e) => changeField('name', e.target.value)} onBlur={() => checkField('name')} placeholder="e.g. Alpha Traders Pvt. Ltd." />
+          </Field>
+          <Field label="Contact info" error={fieldErrors.contact_info} hint="10-digit mobile number">
+            <input id="edit-supplier-contact_info" type="tel" value={form.contact_info} onChange={(e) => changeField('contact_info', e.target.value)} onBlur={() => checkField('contact_info')} placeholder="9876543210" />
+          </Field>
+          <Field label="GSTIN" error={fieldErrors.gstin} hint="Optional. 15 characters">
+            <input id="edit-supplier-gstin" value={form.gstin} onChange={(e) => changeField('gstin', e.target.value.toUpperCase())} onBlur={() => checkField('gstin')} placeholder="27AAPFU0939F1ZV" maxLength={15} />
+          </Field>
+          <Field label="State" error={fieldErrors.state}>
+            <input id="edit-supplier-state" value={form.state} onChange={(e) => changeField('state', e.target.value)} placeholder="e.g. Maharashtra" />
+          </Field>
+          <Field label="State code" error={fieldErrors.state_code} hint="Two-digit GST code">
+            <input id="edit-supplier-state_code" value={form.state_code} onChange={(e) => changeField('state_code', e.target.value)} onBlur={() => checkField('state_code')} placeholder="2-digit code, e.g. 27" maxLength={2} inputMode="numeric" />
+          </Field>
+          <Field label="Address" error={fieldErrors.address} className="form-span-all">
+            <textarea id="edit-supplier-address" rows={2} value={form.address} onChange={(e) => changeField('address', e.target.value)} placeholder="Registered business address" />
+          </Field>
         </div>
         <div className="form-actions">
-          <button type="button" className="quiet-button" onClick={() => setShowForm(false)} disabled={busy}>Cancel</button>
-          <button className="primary-button" disabled={busy}>{busy ? 'Saving...' : 'Save changes'}</button>
+          <button type="button" className="btn btn-ghost" onClick={() => setShowForm(false)} disabled={busy}>Cancel</button>
+          <button type="submit" className="btn btn-primary" disabled={busy} aria-busy={busy || undefined}><Icon name="save" /> {busy ? 'Saving...' : 'Save changes'}</button>
         </div>
       </form>
     )}
 
-    <div className="detail-card">
-      <div className="detail-header">
+    <div className="supplier-card">
+      <div className="supplier-card-head">
         <div>
-          <div style={{ display: 'flex', alignItems: 'center', gap: 10, flexWrap: 'wrap' }}>
-            <h1 style={{ margin: 0 }}>{supplier.name}</h1>
-            <span className={supplier.is_active ? 'tax-chip' : 'type-chip'}>
-              {supplier.is_active ? 'Active' : 'Archived'}
-            </span>
+          <div className="supplier-title-row">
+            <h1>{supplier.name}</h1>
+            <StatusBadge status={supplier.is_active ? 'ACTIVE' : 'ARCHIVED'} />
           </div>
-          <p className="field-help" style={{ margin: '6px 0 0' }}>
+          <p className="field-help">
             {supplier.state ? `${supplier.state}${supplier.state_code ? ` (Code: ${supplier.state_code})` : ''}` : 'No state specified'}
           </p>
         </div>
       </div>
 
-      <div className="detail-meta-grid">
+      <div className="supplier-meta-grid">
         <div>
           <span>GSTIN</span>
           <strong>{supplier.gstin ? <code>{supplier.gstin}</code> : 'Unregistered'}</strong>
@@ -336,56 +352,34 @@ export default function SupplierDetailPage() {
       </div>
 
       {/* Supplier Purchase Pricing Section (MRP-based) */}
-      <div className="supplier-pricing-section" style={{ margin: '28px 0 16px' }} id="supplier-pricing">
-        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '8px' }}>
+      <div className="supplier-pricing-section" id="supplier-pricing">
+        <div className="supplier-section-head">
           <div>
-            <p className="eyebrow" style={{ margin: 0 }}>Purchase Rates</p>
-            <h2 style={{ fontSize: '1.25rem', margin: '4px 0 0' }}>Supplier MRP Pricing</h2>
+            <p className="eyebrow">Purchase Rates</p>
+            <h2>Supplier MRP Pricing</h2>
           </div>
           {isAdmin && supplier.is_active && (
             <button
               type="button"
-              className="quiet-button"
+              className="btn btn-secondary btn-sm"
               onClick={() => setShowAddCustomSlab((prev) => !prev)}
               id="btn-toggle-add-pricing"
             >
-              {showAddCustomSlab ? 'Cancel' : '+ Add Custom MRP'}
+              {showAddCustomSlab ? 'Cancel' : <><Icon name="plus" size={14} /> Add Custom MRP</>}
             </button>
           )}
         </div>
 
-        <p style={{ fontSize: '0.875rem', color: '#4b5563', margin: '0 0 12px' }}>
+        <p className="field-help mb-4">
           Configure default purchase rates per piece by MRP slab. <strong>Rate is per piece/base unit.</strong> Products sharing the same MRP automatically receive that rate on purchase entry.
         </p>
 
-        {pricingMsg && (
-          <div style={{ padding: '0.5rem 0.75rem', backgroundColor: '#f0fdf4', color: '#166534', borderRadius: '4px', fontSize: '0.85rem', marginBottom: '10px' }}>
-            {pricingMsg}
-          </div>
-        )}
-        {pricingError && (
-          <div style={{ padding: '0.5rem 0.75rem', backgroundColor: '#fef2f2', color: '#b91c1c', borderRadius: '4px', fontSize: '0.85rem', marginBottom: '10px' }}>
-            {pricingError}
-          </div>
-        )}
+        <StatusMessage>{pricingError}</StatusMessage>
 
         {/* Custom MRP Slab Form (Admin only) */}
         {showAddCustomSlab && isAdmin && supplier.is_active && (
-          <form
-            onSubmit={addCustomSlab}
-            style={{
-              display: 'flex',
-              gap: '10px',
-              alignItems: 'center',
-              padding: '12px',
-              backgroundColor: '#f9fafb',
-              borderRadius: '6px',
-              marginBottom: '12px',
-              flexWrap: 'wrap',
-            }}
-          >
-            <label style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
-              MRP (₹):
+          <form onSubmit={addCustomSlab} className="slab-form" noValidate>
+            <Field label="MRP (₹)" required>
               <input
                 type="number"
                 step="0.01"
@@ -393,13 +387,10 @@ export default function SupplierDetailPage() {
                 placeholder="e.g. 5.00"
                 value={customMrp}
                 onChange={(e) => setCustomMrp(e.target.value)}
-                style={{ width: '100px' }}
-                required
                 aria-label="Custom MRP"
               />
-            </label>
-            <label style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
-              Rate / Piece (₹):
+            </Field>
+            <Field label="Rate / Piece (₹)" required>
               <input
                 type="number"
                 step="0.01"
@@ -407,20 +398,18 @@ export default function SupplierDetailPage() {
                 placeholder="e.g. 3.20"
                 value={customRate}
                 onChange={(e) => setCustomRate(e.target.value)}
-                style={{ width: '100px' }}
-                required
                 aria-label="Custom rate per piece"
               />
-            </label>
-            <button type="submit" className="primary-button" style={{ padding: '0.4rem 0.8rem' }} id="btn-save-custom-slab">
-              Add Slab
+            </Field>
+            <button type="submit" className="btn btn-primary" id="btn-save-custom-slab">
+              <Icon name="plus" /> Add Slab
             </button>
           </form>
         )}
 
         {/* Pricing Table */}
         {pricingLoading ? (
-          <div className="empty-state" style={{ padding: '1.5rem' }}>Loading supplier rates...</div>
+          <div className="empty-state"><Spinner label="Loading supplier rates..." /></div>
         ) : !pricingData ? null : (() => {
           const configuredMap = new Map()
           ;(pricingData.pricing || []).forEach((p) => {
@@ -437,22 +426,18 @@ export default function SupplierDetailPage() {
           const sortedMrps = Array.from(allMrpSet).sort((a, b) => Number(a) - Number(b))
 
           if (sortedMrps.length === 0) {
-            return (
-              <div className="empty-state" style={{ padding: '1.5rem' }}>
-                No active MRP slabs found in catalogue.
-              </div>
-            )
+            return <EmptyState icon="box" title="No active MRP slabs found in catalogue." />
           }
 
           return (
-            <div className="table-scroll" style={{ border: '1px solid #e5e7eb', borderRadius: '6px' }}>
+            <div className="table-scroll slab-table">
               <table>
                 <thead>
                   <tr>
-                    <th style={{ width: '140px' }}>MRP</th>
-                    <th style={{ width: '220px' }}>Rate / Piece (₹)</th>
-                    <th style={{ width: '130px' }}>Status</th>
-                    {isAdmin && <th style={{ textAlign: 'right', width: '180px' }}>Actions</th>}
+                    <th>MRP</th>
+                    <th>Rate / Piece (₹)</th>
+                    <th>Status</th>
+                    {isAdmin && <th className="col-amount">Actions</th>}
                   </tr>
                 </thead>
                 <tbody>
@@ -472,51 +457,50 @@ export default function SupplierDetailPage() {
                         </td>
                         <td>
                           {isAdmin && supplier.is_active ? (
-                            <div style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
+                            <div className="slab-rate-cell">
                               <span>₹</span>
                               <input
                                 type="number"
                                 step="0.01"
                                 min="0.01"
                                 value={draftRate}
-                                onChange={(e) =>
-                                  setPricingDrafts((prev) => ({
-                                    ...prev,
-                                    [mrpStr]: e.target.value,
-                                  }))
-                                }
+                                onChange={(e) => {
+                                  setPricingDrafts((prev) => ({ ...prev, [mrpStr]: e.target.value }))
+                                  if (slabErrors[mrpStr]) setSlabErrors((prev) => ({ ...prev, [mrpStr]: '' }))
+                                }}
                                 placeholder="e.g. 3.20"
-                                style={{ width: '120px' }}
                                 aria-label={`Rate for MRP ₹${mrpStr}`}
+                                aria-invalid={slabErrors[mrpStr] ? 'true' : undefined}
                               />
-                              <span style={{ fontSize: '0.8rem', color: '#6b7280' }}>/ pc</span>
+                              <span className="text-muted">/ pc</span>
                             </div>
                           ) : (
                             <span>
                               {isConfigured ? (
                                 <strong>₹{Number(existing.rate_per_piece).toFixed(2)} / pc</strong>
                               ) : (
-                                <span style={{ color: '#9ca3af' }}>Not configured</span>
+                                <span className="text-muted">Not configured</span>
                               )}
                             </span>
                           )}
+                          {slabErrors[mrpStr] && <span className="field-error" role="alert">{slabErrors[mrpStr]}</span>}
                         </td>
                         <td>
                           {isConfigured ? (
-                            <span className="badge badge-configured">Configured</span>
+                            <StatusBadge status="ACTIVE" label="Configured" />
                           ) : existing && !existing.is_active ? (
-                            <span className="badge badge-inactive">Inactive</span>
+                            <StatusBadge status="INACTIVE" label="Inactive" />
                           ) : (
-                            <span className="badge badge-not-set">Not Set</span>
+                            <StatusBadge status="DRAFT" label="Not Set" />
                           )}
                         </td>
                         {isAdmin && (
-                          <td style={{ textAlign: 'right' }}>
-                            <div style={{ display: 'flex', justifyContent: 'flex-end', gap: '8px' }}>
+                          <td className="col-amount">
+                            <div className="row-actions slab-actions">
                               {supplier.is_active && (
                                 <button
                                   type="button"
-                                  className="text-button"
+                                  className="btn btn-link btn-sm"
                                   disabled={isSaving}
                                   onClick={() => savePricingSlab(mrpStr, draftRate)}
                                   id={`btn-save-pricing-${mrpStr}`}
@@ -527,7 +511,7 @@ export default function SupplierDetailPage() {
                               {supplier.is_active && existing && (
                                 <button
                                   type="button"
-                                  className="text-button danger"
+                                  className="btn btn-link btn-sm btn-link-danger"
                                   disabled={isSaving}
                                   onClick={() => removePricingSlab(existing.id, mrpStr)}
                                   id={`btn-remove-pricing-${mrpStr}`}
@@ -548,27 +532,23 @@ export default function SupplierDetailPage() {
         })()}
       </div>
 
-      <p className="eyebrow" style={{ margin: '26px 0 12px' }}>Purchase history</p>
-      {!isAdmin ? <div className="empty-state">Purchase history is available to administrators.</div>
-        : purchasesBusy ? <div className="empty-state">Loading purchases...</div>
-          : purchases.length === 0 ? <div className="empty-state">No purchases from this supplier yet.</div>
+      <p className="eyebrow supplier-history-title">Purchase history</p>
+      {!isAdmin ? <EmptyState icon="file" title="Purchase history is available to administrators." />
+        : purchasesBusy ? <div className="empty-state"><Spinner label="Loading purchases..." /></div>
+          : purchases.length === 0 ? <EmptyState icon="truck" title="No purchases from this supplier yet." />
             : <div className="table-scroll"><table>
-              <thead><tr><th>Purchase</th><th>Bill no</th><th>Date</th><th>Warehouse</th><th>Total</th><th>Status</th><th aria-label="Actions" /></tr></thead>
+              <thead><tr><th>Purchase</th><th>Bill no</th><th>Date</th><th>Warehouse</th><th className="col-amount">Total</th><th>Status</th><th><span className="sr-only">Actions</span></th></tr></thead>
               <tbody>{purchases.map((purchase) => <tr key={purchase.id} className={purchase.state === 'CANCELLED' ? 'archived-row' : ''}>
-                <td><strong>{purchase.purchase_number || `Draft #${purchase.id}`}</strong></td>
+                <td className="col-nowrap"><strong>{purchase.purchase_number || `Draft #${purchase.id}`}</strong></td>
                 <td><code>{purchase.supplier_invoice_no || '-'}</code></td>
-                <td>{purchase.invoice_date}</td>
+                <td className="col-nowrap">{formatDate(purchase.invoice_date)}</td>
                 <td>{purchase.warehouse_name}</td>
-                <td><strong>{money(purchase.total_amount)}</strong></td>
-                <td><span className={STATE_BADGE[purchase.state] || 'type-chip'}>{purchase.state}</span></td>
-                <td><Link className="text-button" to={`/purchases/${purchase.id}`}>View Purchase</Link></td>
+                <td className="col-amount"><strong>{money(purchase.total_amount)}</strong></td>
+                <td><StatusBadge status={purchase.state} /></td>
+                <td><Link className="btn btn-link btn-sm" to={`/purchases/${purchase.id}`}><Icon name="eye" size={14} /> View Purchase</Link></td>
               </tr>)}</tbody>
             </table></div>}
-      {isAdmin && purchases.length > 0 && <div className="table-meta pager" role="navigation" aria-label="Supplier purchase pagination">
-        <button className="pager-button" onClick={() => setPurchasePage((c) => Math.max(1, c - 1))} disabled={!purchaseHasPrevious || purchasesBusy}>← Previous</button>
-        <span>Page {purchasePage} of {purchaseTotalPages}{purchaseTotal > 0 ? ` · ${purchaseTotal} purchases` : ''}</span>
-        <button className="pager-button" onClick={() => setPurchasePage((c) => c + 1)} disabled={!purchaseHasNext || purchasesBusy}>Next →</button>
-      </div>}
+      {isAdmin && purchases.length > 0 && <Pagination page={purchasePage} count={purchaseTotal} pageSize={PAGE_SIZE} onPageChange={(n) => { if (!purchasesBusy) setPurchasePage(n) }} />}
 
       <div className="detail-total">
         <span>Purchase history is immutable — supplier master edits never change posted documents.</span>

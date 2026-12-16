@@ -1,0 +1,15 @@
+/* All @media print rules. */
+@media print {
+  .env-banner { display: none !important; }
+  html.env-banner-on body { padding-top: 0 !important; }
+  .sidebar, .detail-toolbar, .main-content > .status-message { display: none !important; }
+  .app-shell { display: block !important; background: var(--color-surface) !important; height: auto !important; min-height: auto !important; max-height: none !important; overflow: visible !important; }
+  .main-content { padding: 0 !important; height: auto !important; min-height: auto !important; max-height: none !important; overflow: visible !important; }
+  .print-sheet { border: 0; max-width: none; padding: 0; }
+  .invoice-detail-page { max-width: none; }
+  .detail-table th, .detail-table td { padding-top: 9px; padding-bottom: 9px; }
+  .invoice-profit-panel { display: none !important; }
+  .no-print { display: none !important; }
+  .ledger-table-scroll { overflow: visible; }
+  .toast-region { display: none !important; }
+}

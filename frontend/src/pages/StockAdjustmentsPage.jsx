@@ -4,6 +4,8 @@ import { fetchAdjustments } from '../api/adjustments'
 import { apiErrorMessage } from '../api/client'
 import { fetchWarehouses } from '../api/purchases'
 import StatusMessage from '../components/StatusMessage'
+import { EmptyState, Icon, PageHeader, Pagination, Spinner } from '../components/ui'
+import { useDebouncedValue } from '../hooks/useDebouncedValue'
 import { useAuth } from '../context/AuthContext'
 import { formatQuantityWithUnit } from '../utils/format'
 
@@ -11,9 +13,10 @@ function money(value) {
   return `₹${Number(value || 0).toLocaleString('en-IN', { minimumFractionDigits: 2 })}`
 }
 
+// Direction pills reuse the shared status badge tones: IN = success, OUT = danger.
 const TYPE_BADGE = {
-  STOCK_ADJUSTMENT_IN: 'tax-chip',
-  STOCK_ADJUSTMENT_OUT: 'state-cancelled',
+  STOCK_ADJUSTMENT_IN: 'status-badge status-badge-success',
+  STOCK_ADJUSTMENT_OUT: 'status-badge status-badge-danger',
 }
 
 const REASONS_ALL = [
@@ -37,22 +40,16 @@ export default function StockAdjustmentsPage() {
   const [fromDate, setFromDate] = useState('')
   const [toDate, setToDate] = useState('')
   const [searchInput, setSearchInput] = useState('')
-  const [search, setSearch] = useState('')
+  const search = useDebouncedValue(searchInput.trim(), 300)
+  const [prevSearch, setPrevSearch] = useState(search)
   const [page, setPage] = useState(1)
   const [total, setTotal] = useState(0)
-  const [hasNext, setHasNext] = useState(false)
-  const [hasPrevious, setHasPrevious] = useState(false)
   const [busy, setBusy] = useState(true)
   const [error, setError] = useState('')
   const latestLoad = useRef(0)
 
-  useEffect(() => {
-    const timer = setTimeout(() => {
-      setSearch(searchInput.trim())
-      setPage(1)
-    }, 300)
-    return () => clearTimeout(timer)
-  }, [searchInput])
+  // A changed (debounced) search term goes back to page 1 in the same render.
+  if (prevSearch !== search) { setPrevSearch(search); setPage(1) }
 
   useEffect(() => {
     fetchWarehouses()
@@ -77,8 +74,6 @@ export default function StockAdjustmentsPage() {
         if (requestId !== latestLoad.current) return
         setAdjustments(Array.isArray(data) ? data : data.results || [])
         setTotal(Number(data.count ?? 0))
-        setHasNext(Boolean(data.next))
-        setHasPrevious(Boolean(data.previous))
       })
       .catch((err) => {
         if (requestId !== latestLoad.current) return
@@ -93,24 +88,20 @@ export default function StockAdjustmentsPage() {
       })
   }, [page, typeFilter, warehouseFilter, reasonFilter, fromDate, toDate, search])
 
-  const totalPages = Math.max(1, Math.ceil(total / 25))
+  const hasFilters = Boolean(search || typeFilter || warehouseFilter || reasonFilter || fromDate || toDate)
 
   return (
     <section className="page-section">
-      <header className="page-header">
-        <div>
-          <p className="eyebrow">Inventory Operations</p>
-          <h1>Stock Adjustments</h1>
-          <p className="page-subtitle">
-            Controlled physical inventory corrections, stock counts, damages, and write-offs.
-          </p>
-        </div>
-        {isAdmin && (
-          <Link className="primary-button" to="/inventory/adjustments/new">
-            + New Adjustment
+      <PageHeader
+        eyebrow="Inventory Operations"
+        title="Stock Adjustments"
+        subtitle="Controlled physical inventory corrections, stock counts, damages, and write-offs."
+        actions={isAdmin && (
+          <Link className="btn btn-primary" to="/inventory/adjustments/new">
+            <Icon name="plus" size={16} /> New Adjustment
           </Link>
         )}
-      </header>
+      />
       <StatusMessage>{error}</StatusMessage>
 
       <div className="table-frame">
@@ -118,10 +109,12 @@ export default function StockAdjustmentsPage() {
           <span>
             {busy ? 'Loading adjustments...' : `${total} adjustment${total === 1 ? '' : 's'}`}
           </span>
-          <div className="filter-row">
+        </div>
+        <div className="inv-filter-bar">
             <label className="filter-field">
-              Search
+              <Icon name="search" size={14} /> Search
               <input
+                type="search"
                 value={searchInput}
                 onChange={(e) => setSearchInput(e.target.value)}
                 placeholder="ADJ no, product, note..."
@@ -203,17 +196,17 @@ export default function StockAdjustmentsPage() {
                 aria-label="To date"
               />
             </label>
-          </div>
         </div>
 
         {busy ? (
-          <div className="empty-state">Loading adjustments...</div>
+          <div className="loading-state"><Spinner label="Loading adjustments..." /></div>
         ) : adjustments.length === 0 ? (
-          <div className="empty-state">
-            {search || typeFilter || warehouseFilter || reasonFilter || fromDate || toDate
-              ? 'No adjustments match your filters.'
-              : 'No stock adjustments recorded yet.'}
-          </div>
+          <EmptyState
+            icon="file"
+            title={hasFilters ? 'No adjustments match your filters.' : 'No stock adjustments recorded yet.'}
+            body={hasFilters ? 'Try different filters or a wider date range.' : 'Record a stock count, damage or write-off to see it here.'}
+            action={!hasFilters && isAdmin ? <Link className="btn btn-primary" to="/inventory/adjustments/new"><Icon name="plus" size={16} /> New Adjustment</Link> : null}
+          />
         ) : (
           <div className="table-scroll">
             <table>
@@ -224,10 +217,10 @@ export default function StockAdjustmentsPage() {
                   <th>Product</th>
                   <th>Warehouse</th>
                   <th>Type</th>
-                  <th style={{ textAlign: 'right' }}>Entered Qty</th>
-                  <th style={{ textAlign: 'right' }}>Base Pieces</th>
-                  <th style={{ textAlign: 'right' }}>Unit Cost</th>
-                  <th style={{ textAlign: 'right' }}>Value</th>
+                  <th className="stock-num">Entered Qty</th>
+                  <th className="stock-num">Base Pieces</th>
+                  <th className="stock-num">Unit Cost</th>
+                  <th className="stock-num">Value</th>
                   <th>Reason</th>
                   <th>Created By</th>
                 </tr>
@@ -247,7 +240,7 @@ export default function StockAdjustmentsPage() {
                         <div>
                           <strong>{adj.product_name}</strong>
                           {adj.product_sku && (
-                            <span style={{ fontSize: '0.85em', color: '#666', display: 'block' }}>
+                            <span className="stock-meta">
                               SKU: {adj.product_sku}
                             </span>
                           )}
@@ -259,22 +252,22 @@ export default function StockAdjustmentsPage() {
                           {isIn ? '+ IN' : '- OUT'}
                         </span>
                       </td>
-                      <td style={{ textAlign: 'right' }}>
+                      <td className="stock-num">
                         {formatQuantityWithUnit(adj.quantity, adj.unit)}
                       </td>
-                      <td style={{ textAlign: 'right' }}>
+                      <td className="stock-num">
                         <strong>{formatQuantityWithUnit(adj.base_quantity, 'piece')}</strong>
                       </td>
-                      <td style={{ textAlign: 'right' }}>
+                      <td className="stock-num">
                         {money(adj.cost_per_base_unit_snapshot)}
                       </td>
-                      <td style={{ textAlign: 'right' }}>
+                      <td className="stock-num">
                         <strong>{money(adj.adjustment_value)}</strong>
                       </td>
                       <td>
                         <span>{adj.reason}</span>
                         {adj.note && (
-                          <span style={{ fontSize: '0.85em', color: '#666', display: 'block' }}>
+                          <span className="stock-meta">
                             {adj.note}
                           </span>
                         )}
@@ -288,26 +281,7 @@ export default function StockAdjustmentsPage() {
           </div>
         )}
 
-        <div className="table-meta pager" role="navigation" aria-label="Adjustment pagination">
-          <button
-            className="pager-button"
-            onClick={() => setPage((c) => Math.max(1, c - 1))}
-            disabled={!hasPrevious || busy}
-          >
-            ← Previous
-          </button>
-          <span>
-            Page {page} of {totalPages}
-            {total > 0 ? ` · ${total} adjustments` : ''}
-          </span>
-          <button
-            className="pager-button"
-            onClick={() => setPage((c) => c + 1)}
-            disabled={!hasNext || busy}
-          >
-            Next →
-          </button>
-        </div>
+        <Pagination page={page} count={total} pageSize={25} onPageChange={setPage} />
       </div>
     </section>
   )

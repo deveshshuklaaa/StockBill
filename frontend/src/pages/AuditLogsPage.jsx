@@ -2,47 +2,37 @@ import { useEffect, useRef, useState } from 'react'
 import { apiErrorMessage } from '../api/client'
 import { fetchAuditLogs } from '../api/settings'
 import StatusMessage from '../components/StatusMessage'
+import { EmptyState, Field, PageHeader, Pagination, Spinner } from '../components/ui'
 import { useAuth } from '../context/AuthContext'
+import { useDebouncedValue } from '../hooks/useDebouncedValue'
+import { usePagedList } from '../hooks/usePagedList'
+
+const PAGE_SIZE = 25
 
 export default function AuditLogsPage() {
   const { user } = useAuth()
   const isAdmin = user?.role === 'admin'
-  const [logs, setLogs] = useState([])
   const [searchInput, setSearchInput] = useState('')
-  const [search, setSearch] = useState('')
   const [entityTypeFilter, setEntityTypeFilter] = useState('')
-  const [actionFilter, setActionFilter] = useState('')
-  const [page, setPage] = useState(1)
-  const [total, setTotal] = useState(0)
-  const [hasNext, setHasNext] = useState(false)
-  const [hasPrevious, setHasPrevious] = useState(false)
-  const [busy, setBusy] = useState(true)
-  const [error, setError] = useState('')
-  const latestLoad = useRef(0)
+  const [actionInput, setActionInput] = useState('')
+  const search = useDebouncedValue(searchInput.trim(), 300)
+  const actionFilter = useDebouncedValue(actionInput.trim(), 300)
+  const setPageRef = useRef(null)
 
-  useEffect(() => {
-    const timer = setTimeout(() => { setSearch(searchInput.trim()); setPage(1) }, 300)
-    return () => clearTimeout(timer)
-  }, [searchInput])
+  // Friendly error text, and a page past the end (after the filters shrink
+  // the result set) falls back to page 1.
+  const load = ({ page, ...filters }) => fetchAuditLogs({ page, ...filters }).catch((err) => {
+    if (err?.response?.status === 404 && page > 1) {
+      setPageRef.current?.(1)
+      return fetchAuditLogs({ page: 1, ...filters })
+    }
+    throw new Error(apiErrorMessage(err))
+  })
 
-  useEffect(() => {
-    const requestId = ++latestLoad.current
-    setBusy(true); setError('')
-    fetchAuditLogs({ page, search, entity_type: entityTypeFilter, action: actionFilter })
-      .then((data) => {
-        if (requestId !== latestLoad.current) return
-        setLogs(Array.isArray(data) ? data : data.results || [])
-        setTotal(Number(data.count ?? 0))
-        setHasNext(Boolean(data.next))
-        setHasPrevious(Boolean(data.previous))
-      })
-      .catch((err) => {
-        if (requestId !== latestLoad.current) return
-        if (err?.response?.status === 404 && page > 1) { setPage(1); return }
-        setError(apiErrorMessage(err))
-      })
-      .finally(() => { if (requestId === latestLoad.current) setBusy(false) })
-  }, [page, search, entityTypeFilter, actionFilter])
+  const { rows: logs, count, page, setPage, loading, error } = usePagedList(load, {
+    search, entity_type: entityTypeFilter, action: actionFilter,
+  })
+  useEffect(() => { setPageRef.current = setPage })
 
   if (!isAdmin) {
     return <section className="page-section">
@@ -50,62 +40,55 @@ export default function AuditLogsPage() {
     </section>
   }
 
-  const totalPages = Math.max(1, Math.ceil(total / 25))
+  const filtersActive = Boolean(search || entityTypeFilter || actionFilter)
 
   return <section className="page-section">
-    <header className="page-header">
-      <div>
-        <p className="eyebrow">Administration</p>
-        <h1>Audit Logs</h1>
-        <p className="page-subtitle">Complete audit trail of all system actions and changes.</p>
-      </div>
-    </header>
+    <PageHeader eyebrow="Administration" title="Audit Logs" subtitle="Complete audit trail of all system actions and changes." />
     <StatusMessage>{error}</StatusMessage>
 
     <div className="table-frame">
       <div className="table-meta">
-        <span>{busy ? 'Loading logs...' : `${total} log entr${total === 1 ? 'y' : 'ies'}`}</span>
-        <div className="filter-row">
-          <label className="filter-field">
-            Search
-            <input
-              value={searchInput}
-              onChange={(e) => setSearchInput(e.target.value)}
-              placeholder="Action, entity, or user"
-              aria-label="Search audit logs"
-            />
-          </label>
-          <label className="filter-field">
-            Entity Type
-            <select
-              value={entityTypeFilter}
-              onChange={(e) => { setEntityTypeFilter(e.target.value); setPage(1) }}
-              aria-label="Filter by entity type"
-            >
-              <option value="">All</option>
-              <option value="Product">Product</option>
-              <option value="Category">Category</option>
-              <option value="Supplier">Supplier</option>
-              <option value="PurchaseInvoice">Purchase Invoice</option>
-              <option value="TaxRate">Tax Rate</option>
-              <option value="BusinessProfile">Business Profile</option>
-            </select>
-          </label>
-          <label className="filter-field">
-            Action
-            <input
-              value={actionFilter}
-              onChange={(e) => { setActionFilter(e.target.value); setPage(1) }}
-              placeholder="e.g. created, updated"
-              aria-label="Filter by action"
-            />
-          </label>
-        </div>
+        {loading ? <Spinner size={14} label="Loading logs..." /> : <span>{`${count} log entr${count === 1 ? 'y' : 'ies'}`}</span>}
       </div>
-      {busy ? <div className="empty-state">Loading audit logs...</div> : logs.length === 0 ? (
-        <div className="empty-state">
-          {search || entityTypeFilter || actionFilter ? 'No audit logs match your filters.' : 'No audit logs recorded yet.'}
-        </div>
+      <div className="party-filters" role="search" aria-label="Audit log filters">
+        <Field label="Search">
+          <input
+            type="search"
+            value={searchInput}
+            onChange={(e) => setSearchInput(e.target.value)}
+            placeholder="Action, entity, or user"
+            aria-label="Search audit logs"
+          />
+        </Field>
+        <Field label="Entity Type">
+          <select
+            value={entityTypeFilter}
+            onChange={(e) => setEntityTypeFilter(e.target.value)}
+            aria-label="Filter by entity type"
+          >
+            <option value="">All</option>
+            <option value="Product">Product</option>
+            <option value="Category">Category</option>
+            <option value="Supplier">Supplier</option>
+            <option value="PurchaseInvoice">Purchase Invoice</option>
+            <option value="TaxRate">Tax Rate</option>
+            <option value="BusinessProfile">Business Profile</option>
+          </select>
+        </Field>
+        <Field label="Action">
+          <input
+            value={actionInput}
+            onChange={(e) => setActionInput(e.target.value)}
+            placeholder="e.g. created, updated"
+            aria-label="Filter by action"
+          />
+        </Field>
+      </div>
+      {loading ? null : logs.length === 0 ? (
+        <EmptyState
+          icon="file"
+          title={filtersActive ? 'No audit logs match your filters.' : 'No audit logs recorded yet.'}
+        />
       ) : (
         <div className="table-scroll">
           <table>
@@ -132,23 +115,7 @@ export default function AuditLogsPage() {
           </table>
         </div>
       )}
-      <div className="table-meta pager" role="navigation" aria-label="Audit log pagination">
-        <button
-          className="pager-button"
-          onClick={() => setPage((c) => Math.max(1, c - 1))}
-          disabled={!hasPrevious || busy}
-        >
-          ← Previous
-        </button>
-        <span>Page {page} of {totalPages}{total > 0 ? ` · ${total} logs` : ''}</span>
-        <button
-          className="pager-button"
-          onClick={() => setPage((c) => c + 1)}
-          disabled={!hasNext || busy}
-        >
-          Next →
-        </button>
-      </div>
+      <Pagination page={page} count={count} pageSize={PAGE_SIZE} onPageChange={setPage} />
     </div>
   </section>
 }

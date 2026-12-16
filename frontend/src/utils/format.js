@@ -110,3 +110,10 @@ export function invoiceLabel(invoice) {
   if (!invoice) return ''
   return invoice.invoice_number || `Draft #${invoice.id}`
 }
+
+// ISO date or datetime (2026-12-16 / 2026-12-16T10:30) -> 16-12-2026 for display.
+// Anything else is returned unchanged.
+export function formatDate(value) {
+  const match = /^(\d{4})-(\d{2})-(\d{2})/.exec(value || '')
+  return match ? `${match[3]}-${match[2]}-${match[1]}` : (value || '')
+}

@@ -5,9 +5,14 @@ import { apiErrorMessage } from '../api/client'
 import { useToast } from '../components/Toast'
 import { fetchProductInventory } from '../api/inventory'
 import { fetchWarehouses, searchPurchaseProducts } from '../api/purchases'
+import ProductForm from '../components/ProductForm'
 import StatusMessage from '../components/StatusMessage'
+import { EmptyState, Field, Icon, PageHeader } from '../components/ui'
 import { useAuth } from '../context/AuthContext'
+import { mapFieldErrors, focusFirstInvalid } from '../utils/formErrors'
+import { dateNotFuture, maxDecimals, nonNegativeNumber, positiveNumber, required } from '../utils/validators'
 import { formatNetWeight, formatQuantityWithUnit, masterBoxSize } from '../utils/format'
+
 
 function money(value) {
   return `₹${Number(value || 0).toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`
@@ -45,9 +50,8 @@ export default function NewStockAdjustmentPage() {
 
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
+  const [errors, setErrors] = useState({})
   const toast = useToast()
-  // Blocking errors: prominent toast first, inline message kept as a fallback.
-  function showError(message) { setError(message); toast.error(message) }
 
   // Load initial warehouses & preview next number
   useEffect(() => {
@@ -162,11 +166,40 @@ export default function NewStockAdjustmentPage() {
 
   const isInsufficientStock = isOut && baseQuantity > currentStock
 
+  // One rule set drives both submit and blur validation. Returns {field: message}.
+  function validate() {
+    const found = {}
+    if (!selectedProduct) found.product = 'Please select a product.'
+    if (!warehouseId) found.warehouse = 'Please select a warehouse.'
+    const qtyProblem = required(quantity) || positiveNumber(quantity) || (enteredQty <= 0 ? 'Quantity must be greater than zero.' : null)
+    if (qtyProblem) found.quantity = qtyProblem === 'This field is required' ? 'Quantity is required.' : qtyProblem
+    else if (isInsufficientStock) found.quantity = 'Insufficient stock for this adjustment.'
+    if (isIn) {
+      const costProblem = required(costPerPiece) ? 'Adjustment Cost (per Piece) is required for stock additions.' : (nonNegativeNumber(costPerPiece) || maxDecimals(2)(costPerPiece))
+      if (costProblem) found.cost = costProblem
+    }
+    const dateProblem = required(effectiveDate) ? 'Effective date is required.' : (dateNotFuture(effectiveDate) && 'Effective date cannot be in the future.')
+    if (dateProblem) found.date = dateProblem
+    if (reason === 'Other' && !note.trim()) found.note = "A note is required when reason is 'Other'."
+    return found
+  }
+
+  function checkField(name) {
+    const found = validate()
+    setErrors((current) => {
+      const next = { ...current }
+      if (found[name]) next[name] = found[name]
+      else delete next[name]
+      return next
+    })
+  }
+
   function handleSelectProduct(prod) {
     setSelectedProduct(prod)
     setProductSearch(prod.name)
     setProductResults([])
     setError('')
+    setErrors((current) => ({ ...current, product: undefined }))
   }
 
   function handleClearProduct() {
@@ -178,38 +211,13 @@ export default function NewStockAdjustmentPage() {
 
   async function handleSubmit(e) {
     e.preventDefault()
+    const formEl = e.currentTarget
     setError('')
 
-    if (!selectedProduct) {
-      showError('Please select a product.')
-      return
-    }
-    if (!warehouseId) {
-      showError('Please select a warehouse.')
-      return
-    }
-    if (enteredQty <= 0) {
-      showError('Quantity must be greater than zero.')
-      return
-    }
-    if (isInsufficientStock) {
-      showError('Insufficient stock for this adjustment.')
-      return
-    }
-    if (isIn && (costPerPiece === '' || Number(costPerPiece) < 0)) {
-      showError('Adjustment Cost (per Piece) is required for stock additions.')
-      return
-    }
-    if (!effectiveDate) {
-      showError('Effective date is required.')
-      return
-    }
-    if (effectiveDate > today()) {
-      showError('Effective date cannot be in the future.')
-      return
-    }
-    if (reason === 'Other' && !note.trim()) {
-      showError("A note is required when reason is 'Other'.")
+    const found = validate()
+    setErrors(found)
+    if (Object.keys(found).length) {
+      focusFirstInvalid(formEl)
       return
     }
 
@@ -232,9 +240,22 @@ export default function NewStockAdjustmentPage() {
     const idempotencyKey = crypto?.randomUUID ? crypto.randomUUID() : `adj-${Date.now()}`
     try {
       const data = await createAdjustment(payload, { idempotencyKey })
+      toast.success(`Adjustment ${data.adjustment_number || ''} posted`.replace('  ', ' '))
       navigate(`/inventory/adjustments/${data.id}`)
     } catch (err) {
-      showError(apiErrorMessage(err))
+      const { fieldErrors, nonFieldError } = mapFieldErrors(err)
+      const keyMap = { product: 'product', warehouse: 'warehouse', quantity: 'quantity', cost_per_piece: 'cost', effective_date: 'date', note: 'note', reason: 'reason' }
+      const mapped = {}
+      Object.entries(fieldErrors).forEach(([key, message]) => { mapped[keyMap[key] || 'form'] = message })
+      if (err?.response?.status === 400 && (Object.keys(mapped).length || nonFieldError)) {
+        const { form: formLevel, ...onFields } = mapped
+        setErrors(onFields)
+        const text = [nonFieldError, formLevel].filter(Boolean).join(' ')
+        if (text) setError(text)
+        if (Object.keys(onFields).length) focusFirstInvalid(formEl)
+      } else {
+        toast.error(apiErrorMessage(err))
+      }
     } finally {
       setBusy(false)
     }
@@ -243,126 +264,75 @@ export default function NewStockAdjustmentPage() {
   if (!isAdmin) {
     return (
       <section className="page-section">
-        <header className="page-header">
-          <div>
-            <p className="eyebrow">Inventory Operations</p>
-            <h1>New Stock Adjustment</h1>
-          </div>
-        </header>
-        <div className="empty-state">
-          <p>Access restricted: Only administrators are authorized to post stock adjustments.</p>
-          <Link className="secondary-button" to="/inventory/adjustments" style={{ marginTop: '1rem' }}>
-            View Adjustments
-          </Link>
-        </div>
+        <PageHeader eyebrow="Inventory Operations" title="New Stock Adjustment" />
+        <EmptyState
+          icon="alert"
+          title="Access restricted"
+          body="Only administrators are authorized to post stock adjustments."
+          action={<Link className="btn btn-secondary" to="/inventory/adjustments"><Icon name="eye" size={16} /> View Adjustments</Link>}
+        />
       </section>
     )
   }
 
+  const quantityLabel = unit === 'master box' ? 'Quantity in master boxes' : 'Quantity in pieces'
+
   return (
     <section className="page-section">
-      <header className="page-header">
-        <div>
-          <p className="eyebrow">Inventory Operations</p>
-          <h1>New Stock Adjustment</h1>
-          <p className="page-subtitle">
-            {nextNumber ? `Drafting adjustment ${nextNumber}` : 'Record a physical stock correction'}
-          </p>
-        </div>
-        <Link className="secondary-button" to="/inventory/adjustments">
-          Cancel
-        </Link>
-      </header>
+      <PageHeader
+        eyebrow="Inventory Operations"
+        title="New Stock Adjustment"
+        subtitle={nextNumber ? `Drafting adjustment ${nextNumber}` : 'Record a physical stock correction'}
+        actions={<Link className="btn btn-ghost" to="/inventory/adjustments">Cancel</Link>}
+      />
 
       <StatusMessage>{error}</StatusMessage>
 
-      <form onSubmit={handleSubmit} noValidate className="form-frame">
+      <form onSubmit={handleSubmit} noValidate className="record-form">
         <div className="form-grid">
           {/* Product Selection */}
-          <div className="form-field full-width" style={{ position: 'relative' }}>
-            <label>
-              Product <span className="required">*</span>
-            </label>
+          <div className="product-search full-width">
             {selectedProduct ? (
-              <div
-                style={{
-                  display: 'flex',
-                  alignItems: 'center',
-                  justifyContent: 'space-between',
-                  padding: '0.75rem 1rem',
-                  background: 'var(--color-surface, #f8f9fa)',
-                  border: '1px solid var(--color-border, #e2e8f0)',
-                  borderRadius: '6px',
-                }}
-              >
-                <div>
-                  <strong>{selectedProduct.name}</strong>
-                  <span style={{ fontSize: '0.85em', color: '#666', display: 'block' }}>
-                    {[
-                      formatNetWeight(selectedProduct.attributes?.net_weight),
-                      selectedProduct.mrp ? `MRP: ₹${selectedProduct.mrp}` : null,
-                      selectedProduct.sku ? `SKU: ${selectedProduct.sku}` : null,
-                      packSize ? `Pack size: ${packSize} pcs/box` : null,
-                    ]
-                      .filter(Boolean)
-                      .join(' · ')}
-                  </span>
+              <div className="ui-field">
+                <span className="ui-field-label">Product<span className="field-required" aria-hidden="true">*</span></span>
+                <div className="stock-selected-product">
+                  <div>
+                    <strong>{selectedProduct.name}</strong>
+                    <span className="stock-meta">
+                      {[
+                        formatNetWeight(selectedProduct.attributes?.net_weight),
+                        selectedProduct.mrp ? `MRP: ₹${selectedProduct.mrp}` : null,
+                        selectedProduct.sku ? `SKU: ${selectedProduct.sku}` : null,
+                        packSize ? `Pack size: ${packSize} pcs/box` : null,
+                      ]
+                        .filter(Boolean)
+                        .join(' · ')}
+                    </span>
+                  </div>
+                  <button type="button" className="btn btn-ghost btn-sm" onClick={handleClearProduct}>
+                    Change Product
+                  </button>
                 </div>
-                <button
-                  type="button"
-                  className="secondary-button"
-                  onClick={handleClearProduct}
-                  style={{ padding: '0.25rem 0.5rem', fontSize: '0.85em' }}
-                >
-                  Change Product
-                </button>
               </div>
             ) : (
-              <div>
-                <input
-                  type="text"
-                  value={productSearch}
-                  onChange={(e) => setProductSearch(e.target.value)}
-                  placeholder="Type product name or SKU..."
-                  aria-label="Search product"
-                  autoFocus
-                />
-                {productBusy && <span style={{ fontSize: '0.85em', color: '#666' }}>Searching products...</span>}
+              <>
+                <Field label="Product" required error={errors.product} hint={productBusy ? 'Searching products...' : undefined}>
+                  <input
+                    type="text"
+                    value={productSearch}
+                    onChange={(e) => setProductSearch(e.target.value)}
+                    placeholder="Type product name or SKU..."
+                    autoFocus
+                  />
+                </Field>
                 {productResults.length > 0 && (
-                  <ul
-                    style={{
-                      position: 'absolute',
-                      zIndex: 10,
-                      top: '100%',
-                      left: 0,
-                      right: 0,
-                      background: '#fff',
-                      border: '1px solid #ccc',
-                      borderRadius: '4px',
-                      listStyle: 'none',
-                      margin: 0,
-                      padding: 0,
-                      maxHeight: '220px',
-                      overflowY: 'auto',
-                      boxShadow: '0 4px 6px rgba(0,0,0,0.1)',
-                    }}
-                  >
+                  <div className="suggestion-list product-suggestions">
                     {productResults.map((p) => {
                       const size = masterBoxSize(p)
                       return (
-                        <li
-                          key={p.id}
-                          onClick={() => handleSelectProduct(p)}
-                          style={{
-                            padding: '0.5rem 1rem',
-                            cursor: 'pointer',
-                            borderBottom: '1px solid #eee',
-                          }}
-                          onMouseEnter={(e) => (e.currentTarget.style.background = '#f0f4f8')}
-                          onMouseLeave={(e) => (e.currentTarget.style.background = 'transparent')}
-                        >
+                        <button type="button" key={p.id} onClick={() => handleSelectProduct(p)}>
                           <strong>{p.name}</strong>
-                          <div style={{ fontSize: '0.85em', color: '#666' }}>
+                          <span>
                             {[
                               formatNetWeight(p.attributes?.net_weight),
                               p.mrp ? `MRP: ₹${p.mrp}` : null,
@@ -371,63 +341,35 @@ export default function NewStockAdjustmentPage() {
                             ]
                               .filter(Boolean)
                               .join(' · ')}
-                          </div>
-                        </li>
+                          </span>
+                        </button>
                       )
                     })}
-                  </ul>
+                  </div>
                 )}
-              </div>
+              </>
             )}
           </div>
 
-          {/* Warehouse */}
-          <div className="form-field">
-            <label htmlFor="adj-warehouse">
-              Warehouse <span className="required">*</span>
-            </label>
-            <select
-              id="adj-warehouse"
-              value={warehouseId}
-              onChange={(e) => setWarehouseId(e.target.value)}
-              aria-label="Warehouse"
-              required
-            >
+          <Field label="Warehouse" required error={errors.warehouse}>
+            <select value={warehouseId} onChange={(e) => setWarehouseId(e.target.value)}>
               {warehouses.map((w) => (
                 <option key={w.id} value={w.id}>
                   {w.name} ({w.code})
                 </option>
               ))}
             </select>
-          </div>
+          </Field>
 
-          {/* Adjustment Direction */}
-          <div className="form-field">
-            <label htmlFor="adj-type">
-              Adjustment Type <span className="required">*</span>
-            </label>
-            <select
-              id="adj-type"
-              value={adjustmentType}
-              onChange={(e) => setAdjustmentType(e.target.value)}
-              aria-label="Adjustment Type"
-            >
+          <Field label="Adjustment Type" required>
+            <select value={adjustmentType} onChange={(e) => setAdjustmentType(e.target.value)}>
               <option value="STOCK_ADJUSTMENT_IN">Increase Stock (+ IN)</option>
               <option value="STOCK_ADJUSTMENT_OUT">Decrease Stock (- OUT)</option>
             </select>
-          </div>
+          </Field>
 
-          {/* Quantity Unit */}
-          <div className="form-field">
-            <label htmlFor="adj-unit">
-              Quantity Unit <span className="required">*</span>
-            </label>
-            <select
-              id="adj-unit"
-              value={unit}
-              onChange={(e) => setUnit(e.target.value)}
-              aria-label="Quantity Unit"
-            >
+          <Field label="Quantity Unit" required>
+            <select value={unit} onChange={(e) => setUnit(e.target.value)}>
               <option value="piece">Piece</option>
               {packSize && (
                 <option value="master box">
@@ -435,201 +377,132 @@ export default function NewStockAdjustmentPage() {
                 </option>
               )}
             </select>
-          </div>
+          </Field>
 
-          {/* Quantity Input */}
-          <div className="form-field">
-            <label htmlFor="adj-quantity">
-              {unit === 'master box' ? 'Quantity in master boxes' : 'Quantity in pieces'}{' '}
-              <span className="required">*</span>
-            </label>
+          <Field
+            label={quantityLabel}
+            required
+            error={errors.quantity}
+            hint={unit === 'master box' && baseQuantity > 0 ? `= ${formatQuantityWithUnit(baseQuantity, 'piece')}` : undefined}
+          >
             <input
-              id="adj-quantity"
               type="number"
               step="any"
               min="0.001"
+              inputMode="decimal"
+              className="stock-num"
               value={quantity}
               onChange={(e) => setQuantity(e.target.value)}
-              placeholder="e.g. 5"
-              aria-label={unit === 'master box' ? 'Quantity in master boxes' : 'Quantity in pieces'}
-              required
+              onBlur={() => checkField('quantity')}
+              placeholder="e.g. 12"
             />
-            {unit === 'master box' && baseQuantity > 0 && (
-              <span style={{ fontSize: '0.85em', color: '#666' }}>
-                = {formatQuantityWithUnit(baseQuantity, 'piece')}
-              </span>
-            )}
-          </div>
+          </Field>
 
-          {/* Cost Field */}
-          <div className="form-field">
-            {isIn ? (
-              <>
-                <label htmlFor="adj-cost">
-                  Adjustment Cost (per Piece) <span className="required">*</span>
-                </label>
-                <input
-                  id="adj-cost"
-                  type="number"
-                  step="0.01"
-                  min="0"
-                  value={costPerPiece}
-                  onChange={(e) => setCostPerPiece(e.target.value)}
-                  placeholder="e.g. 6.66"
-                  aria-label="Adjustment Cost (per Piece)"
-                  required
-                />
-                <span style={{ fontSize: '0.8em', color: '#666' }}>
-                  Weighted-average cost will be recalculated.
-                </span>
-              </>
-            ) : (
-              <>
-                <label>Cost Basis (Current WAC)</label>
-                <div
-                  style={{
-                    padding: '0.65rem 0.75rem',
-                    background: '#f8f9fa',
-                    border: '1px solid #ddd',
-                    borderRadius: '4px',
-                    fontWeight: 600,
-                  }}
-                >
-                  {balanceBusy ? 'Fetching WAC...' : `Current WAC: ${money(currentWac)} / piece`}
-                </div>
-                <span style={{ fontSize: '0.8em', color: '#666' }}>
-                  Deductions consume stock at current WAC without altering average cost.
-                </span>
-              </>
-            )}
-          </div>
-
-          {/* Reason */}
-          <div className="form-field">
-            <label htmlFor="adj-reason">
-              Reason <span className="required">*</span>
-            </label>
-            <select
-              id="adj-reason"
-              value={reason}
-              onChange={(e) => setReason(e.target.value)}
-              aria-label="Reason"
+          {isIn ? (
+            <Field
+              label="Adjustment Cost (per Piece)"
               required
+              error={errors.cost}
+              hint="Weighted-average cost will be recalculated."
             >
+              <input
+                type="number"
+                step="0.01"
+                min="0"
+                inputMode="decimal"
+                className="stock-num"
+                value={costPerPiece}
+                onChange={(e) => setCostPerPiece(e.target.value)}
+                onBlur={() => checkField('cost')}
+                placeholder="e.g. 6.66"
+              />
+            </Field>
+          ) : (
+            <div className="ui-field">
+              <span className="ui-field-label">Cost Basis (Current WAC)</span>
+              <div className="stock-readout">
+                {balanceBusy ? 'Fetching WAC...' : `Current WAC: ${money(currentWac)} / piece`}
+              </div>
+              <span className="field-hint">Deductions consume stock at current WAC without altering average cost.</span>
+            </div>
+          )}
+
+          <Field label="Reason" required error={errors.reason}>
+            <select value={reason} onChange={(e) => setReason(e.target.value)}>
               {(isIn ? REASONS_IN : REASONS_OUT).map((r) => (
                 <option key={r} value={r}>
                   {r}
                 </option>
               ))}
             </select>
-          </div>
+          </Field>
 
-          {/* Effective Date */}
-          <div className="form-field">
-            <label htmlFor="adj-date">
-              Effective Date <span className="required">*</span>
-            </label>
+          <Field label="Effective Date" required error={errors.date}>
             <input
-              id="adj-date"
               type="date"
               max={today()}
               value={effectiveDate}
               onChange={(e) => setEffectiveDate(e.target.value)}
-              aria-label="Effective Date"
-              required
+              onBlur={() => checkField('date')}
             />
-          </div>
+          </Field>
 
-          {/* Note / Reference */}
-          <div className="form-field full-width">
-            <label htmlFor="adj-note">
-              Note / Reference {reason === 'Other' && <span className="required">*</span>}
-            </label>
+          <Field label="Note / Reference" required={reason === 'Other'} error={errors.note} className="full-width">
             <input
-              id="adj-note"
               type="text"
               value={note}
               onChange={(e) => setNote(e.target.value)}
+              onBlur={() => checkField('note')}
               placeholder={
                 reason === 'Other'
                   ? 'Detailed explanation required for Other...'
                   : 'Optional note or inspection reference...'
               }
-              aria-label="Note / Reference"
-              required={reason === 'Other'}
             />
-          </div>
+          </Field>
         </div>
 
         {/* Live Calculation Preview Card */}
         {selectedProduct && baseQuantity > 0 && (
-          <div
-            style={{
-              margin: '1.5rem 0',
-              padding: '1.25rem',
-              background: isInsufficientStock ? '#fff5f5' : '#f0fdf4',
-              border: `1px solid ${isInsufficientStock ? '#feb2b2' : '#bbf7d0'}`,
-              borderRadius: '8px',
-            }}
-          >
-            <h3 style={{ margin: '0 0 0.75rem 0', fontSize: '1.05em' }}>
-              Live Calculation Preview ({isIn ? 'Stock Addition' : 'Stock Deduction'})
-            </h3>
-            <div
-              style={{
-                display: 'grid',
-                gridTemplateColumns: 'repeat(auto-fit, minmax(180px, 1fr))',
-                gap: '1rem',
-              }}
-            >
+          <div className={`adj-preview${isInsufficientStock ? ' is-invalid' : ''}`}>
+            <h3>Live Calculation Preview ({isIn ? 'Stock Addition' : 'Stock Deduction'})</h3>
+            <div className="adj-preview-grid">
               <div>
-                <span style={{ fontSize: '0.85em', color: '#555' }}>Current Stock</span>
-                <div style={{ fontWeight: 600 }}>{formatQuantityWithUnit(currentStock, 'piece')}</div>
+                <span className="adj-preview-label">Current Stock</span>
+                <div className="adj-preview-value stock-num">{formatQuantityWithUnit(currentStock, 'piece')}</div>
               </div>
               <div>
-                <span style={{ fontSize: '0.85em', color: '#555' }}>Adjustment</span>
-                <div style={{ fontWeight: 600, color: isIn ? '#16a34a' : '#dc2626' }}>
+                <span className="adj-preview-label">Adjustment</span>
+                <div className={`adj-preview-value stock-num ${isIn ? 'qty-in' : 'qty-out'}`}>
                   {isIn ? `+${formatQuantityWithUnit(baseQuantity, 'piece')}` : `-${formatQuantityWithUnit(baseQuantity, 'piece')}`}
                 </div>
               </div>
               <div>
-                <span style={{ fontSize: '0.85em', color: '#555' }}>New Stock</span>
-                <div style={{ fontWeight: 700, color: isInsufficientStock ? '#dc2626' : '#111' }}>
+                <span className="adj-preview-label">New Stock</span>
+                <div className={`adj-preview-value adj-preview-strong stock-num${isInsufficientStock ? ' qty-out' : ''}`}>
                   {formatQuantityWithUnit(newStock, 'piece')}
                 </div>
               </div>
               <div>
-                <span style={{ fontSize: '0.85em', color: '#555' }}>Current WAC</span>
-                <div style={{ fontWeight: 600 }}>{money(currentWac)} / pc</div>
+                <span className="adj-preview-label">Current WAC</span>
+                <div className="adj-preview-value stock-num">{money(currentWac)} / pc</div>
               </div>
               <div>
-                <span style={{ fontSize: '0.85em', color: '#555' }}>
-                  {isIn ? 'Adjustment Cost' : 'Cost Snapshot'}
-                </span>
-                <div style={{ fontWeight: 600 }}>{money(effectiveUnitCost)} / pc</div>
+                <span className="adj-preview-label">{isIn ? 'Adjustment Cost' : 'Cost Snapshot'}</span>
+                <div className="adj-preview-value stock-num">{money(effectiveUnitCost)} / pc</div>
               </div>
               <div>
-                <span style={{ fontSize: '0.85em', color: '#555' }}>New WAC</span>
-                <div style={{ fontWeight: 600 }}>{money(newWac)} / pc</div>
+                <span className="adj-preview-label">New WAC</span>
+                <div className="adj-preview-value stock-num">{money(newWac)} / pc</div>
               </div>
               <div>
-                <span style={{ fontSize: '0.85em', color: '#555' }}>Adjustment Value</span>
-                <div style={{ fontWeight: 700, fontSize: '1.1em' }}>{money(adjustmentValue)}</div>
+                <span className="adj-preview-label">Adjustment Value</span>
+                <div className="adj-preview-value adj-preview-strong stock-num">{money(adjustmentValue)}</div>
               </div>
             </div>
 
             {isInsufficientStock && (
-              <div
-                style={{
-                  marginTop: '0.75rem',
-                  padding: '0.5rem 0.75rem',
-                  background: '#fee2e2',
-                  color: '#991b1b',
-                  borderRadius: '4px',
-                  fontWeight: 600,
-                  fontSize: '0.9em',
-                }}
-              >
+              <div className="status-message" role="alert">
                 Insufficient stock for this adjustment. Available: {currentStock} pieces, Requested:{' '}
                 {baseQuantity} pieces.
               </div>
@@ -637,17 +510,18 @@ export default function NewStockAdjustmentPage() {
           </div>
         )}
 
-        <div className="form-actions" style={{ marginTop: '1.5rem' }}>
-          <button
-            type="submit"
-            className="primary-button"
-            disabled={busy || isInsufficientStock || !selectedProduct}
-          >
-            {busy ? 'Posting Adjustment...' : 'Post Adjustment'}
-          </button>
-          <Link className="secondary-button" to="/inventory/adjustments">
+        <div className="form-actions">
+          <Link className="btn btn-ghost" to="/inventory/adjustments">
             Cancel
           </Link>
+          <button
+            type="submit"
+            className="btn btn-primary"
+            disabled={busy || isInsufficientStock || !selectedProduct}
+            aria-busy={busy || undefined}
+          >
+            <Icon name="check" size={16} /> {busy ? 'Posting Adjustment...' : 'Post Adjustment'}
+          </button>
         </div>
       </form>
     </section>

@@ -5,9 +5,13 @@ import { useToast } from '../components/Toast'
 import { fetchProductInventory } from '../api/inventory'
 import { fetchWarehouses, searchPurchaseProducts } from '../api/purchases'
 import { createTransfer, fetchNextTransferNumber } from '../api/transfers'
+import ProductForm from '../components/ProductForm'
 import StatusMessage from '../components/StatusMessage'
+import { Field, Icon, PageHeader } from '../components/ui'
 import { useAuth } from '../context/AuthContext'
+import { mapFieldErrors, focusFirstInvalid } from '../utils/formErrors'
 import { formatQuantityWithUnit, masterBoxSize } from '../utils/format'
+
 
 function money(value) {
   return `₹${Number(value || 0).toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`
@@ -60,9 +64,8 @@ export default function NewWarehouseTransferPage() {
 
   const [submitting, setSubmitting] = useState(false)
   const [error, setError] = useState('')
+  const [serverErrors, setServerErrors] = useState({})
   const toast = useToast()
-  // Blocking errors: prominent toast first, inline message kept as a fallback.
-  function showError(message) { setError(message); toast.error(message) }
 
   // Load warehouses & initial preview number
   useEffect(() => {
@@ -232,11 +235,14 @@ export default function NewWarehouseTransferPage() {
       !submitting
   )
 
-  const handleSubmit = async () => {
+  const handleSubmit = async (event) => {
+    event?.preventDefault?.()
     if (!canSubmit) return
+    const formEl = event?.currentTarget?.closest?.('section') || document
 
     setSubmitting(true)
     setError('')
+    setServerErrors({})
 
     const idempotencyKey = `trf-${Date.now()}-${Math.random().toString(36).substring(2, 9)}`
     const payload = {
@@ -255,9 +261,25 @@ export default function NewWarehouseTransferPage() {
 
     try {
       const result = await createTransfer(payload, { idempotencyKey })
+      toast.success(`Transfer ${result.transfer_number || ''} completed`.replace('  ', ' '))
       navigate(`/inventory/transfers/${result.id}`)
     } catch (err) {
-      showError(apiErrorMessage(err))
+      const { fieldErrors, nonFieldError } = mapFieldErrors(err)
+      const keyMap = { source_warehouse: 'source', destination_warehouse: 'destination', effective_date: 'date', reason: 'reason', note: 'note' }
+      const mapped = {}
+      const leftover = []
+      Object.entries(fieldErrors).forEach(([key, message]) => {
+        if (keyMap[key]) mapped[keyMap[key]] = message
+        else leftover.push(message)
+      })
+      if (err?.response?.status === 400 && (Object.keys(mapped).length || nonFieldError || leftover.length)) {
+        setServerErrors(mapped)
+        const text = [nonFieldError, ...leftover].filter(Boolean).join(' ')
+        if (text) setError(text)
+        if (Object.keys(mapped).length) focusFirstInvalid(formEl)
+      } else {
+        toast.error(apiErrorMessage(err))
+      }
     } finally {
       setSubmitting(false)
     }
@@ -268,16 +290,12 @@ export default function NewWarehouseTransferPage() {
 
   return (
     <section className="page-section invoice-page">
-      <header className="page-header invoice-header">
-        <div>
-          <p className="eyebrow">Inventory / warehouse transfer</p>
-          <h1>New warehouse transfer</h1>
-          <p className="page-subtitle">
-            Next number: <strong>{nextNumber || '—'}</strong>
-          </p>
-        </div>
-        <Link className="quiet-button" to="/inventory/transfers">Back to transfers</Link>
-      </header>
+      <PageHeader
+        eyebrow="Inventory / warehouse transfer"
+        title="New warehouse transfer"
+        subtitle={<>Next number: <strong>{nextNumber || '—'}</strong></>}
+        actions={<Link className="btn btn-ghost" to="/inventory/transfers"><Icon name="arrow-left" size={16} /> Back to transfers</Link>}
+      />
 
       <StatusMessage>{error}</StatusMessage>
       {!isAdmin && <StatusMessage>Only administrator accounts can create warehouse transfers.</StatusMessage>}
@@ -291,14 +309,12 @@ export default function NewWarehouseTransferPage() {
                 <h2>Where is the stock going?</h2>
               </div>
             </div>
-            <div className="form-grid" style={{ gridTemplateColumns: 'repeat(3, minmax(0, 1fr))' }}>
-              <label>
-                From warehouse
+            <div className="form-grid form-grid-3">
+              <Field label="From warehouse" required error={serverErrors.source}>
                 <select
                   id="trf-source-warehouse"
                   value={sourceWarehouseId}
                   onChange={(e) => setSourceWarehouseId(e.target.value)}
-                  aria-label="Source warehouse"
                 >
                   {warehouses.map((wh) => (
                     <option key={wh.id} value={wh.id}>
@@ -306,14 +322,16 @@ export default function NewWarehouseTransferPage() {
                     </option>
                   ))}
                 </select>
-              </label>
-              <label>
-                To warehouse
+              </Field>
+              <Field
+                label="To warehouse"
+                required
+                error={sameWarehouse ? 'Source and destination warehouses must be different.' : serverErrors.destination}
+              >
                 <select
                   id="trf-dest-warehouse"
                   value={destinationWarehouseId}
                   onChange={(e) => setDestinationWarehouseId(e.target.value)}
-                  aria-label="Destination warehouse"
                 >
                   {warehouses.map((wh) => (
                     <option key={wh.id} value={wh.id}>
@@ -321,25 +339,22 @@ export default function NewWarehouseTransferPage() {
                     </option>
                   ))}
                 </select>
-              </label>
-              <label className={futureDate ? 'input-warning' : ''}>
-                Transfer date
+              </Field>
+              <Field
+                label="Transfer date"
+                required
+                error={futureDate ? 'The transfer date cannot be in the future.' : serverErrors.date}
+                className={futureDate ? 'input-warning' : ''}
+              >
                 <input
                   id="trf-effective-date"
                   type="date"
                   max={today()}
                   value={effectiveDate}
                   onChange={(e) => setEffectiveDate(e.target.value)}
-                  aria-label="Transfer date"
                 />
-                {futureDate && <span className="field-help">The transfer date cannot be in the future.</span>}
-              </label>
+              </Field>
             </div>
-            {sameWarehouse && (
-              <div className="stock-warning" style={{ marginTop: 12 }}>
-                Source and destination warehouses must be different.
-              </div>
-            )}
           </section>
 
           <section className="invoice-card lines-card">
@@ -395,7 +410,8 @@ export default function NewWarehouseTransferPage() {
                         type="number"
                         step="0.001"
                         min="0.001"
-                        placeholder={r.unit === 'master box' ? 'Boxes' : 'Pieces'}
+                        inputMode="decimal"
+                        placeholder={r.unit === 'master box' ? 'Boxes, e.g. 2' : 'Pieces, e.g. 12'}
                         value={r.quantity}
                         onChange={(e) => updateLine(r.key, 'quantity', e.target.value)}
                         onFocus={(e) => e.target.select?.()}
@@ -409,6 +425,7 @@ export default function NewWarehouseTransferPage() {
                           }
                         }}
                         aria-label={`Quantity for ${r.product.name}`}
+                        aria-invalid={r.short ? 'true' : undefined}
                         className={`no-spinner${r.short ? ' input-warning' : ''}`}
                       />
                     </label>
@@ -430,12 +447,12 @@ export default function NewWarehouseTransferPage() {
                       <span className="line-field-title">&nbsp;</span>
                       <button
                         type="button"
-                        className="remove-line"
+                        className="btn btn-ghost btn-sm remove-line"
                         onClick={() => removeLine(r.key)}
                         aria-label={`Remove ${r.product.name}`}
                         title="Remove product"
                       >
-                        ×
+                        <Icon name="trash" size={14} />
                       </button>
                     </div>
                     {r.short && (
@@ -449,9 +466,10 @@ export default function NewWarehouseTransferPage() {
               </div>
             )}
 
-            <div className="product-search" style={{ marginTop: rows.length ? 12 : 0 }}>
+            <div className={`product-search${rows.length ? ' transfer-search-spaced' : ''}`}>
               <input
                 id="trf-product-search"
+                type="search"
                 ref={searchRef}
                 value={productSearch}
                 onChange={(e) => setProductSearch(e.target.value)}
@@ -498,29 +516,30 @@ export default function NewWarehouseTransferPage() {
                 <h2>Why is it moving?</h2>
               </div>
             </div>
-            <div className="form-grid" style={{ gridTemplateColumns: 'repeat(2, minmax(0, 1fr))' }}>
-              <label>
-                Reason
-                <select id="trf-reason" value={reason} onChange={(e) => setReason(e.target.value)} aria-label="Reason">
+            <div className="form-grid form-grid-2">
+              <Field label="Reason" required error={serverErrors.reason}>
+                <select id="trf-reason" value={reason} onChange={(e) => setReason(e.target.value)}>
                   {REASONS.map((r) => (
                     <option key={r} value={r}>
                       {r}
                     </option>
                   ))}
                 </select>
-              </label>
-              <label className={otherNeedsNote ? 'input-warning' : ''}>
-                Note {reason === 'Other' ? '(required)' : '(optional)'}
+              </Field>
+              <Field
+                label="Note"
+                required={reason === 'Other'}
+                error={otherNeedsNote ? 'A note is required when the reason is Other.' : serverErrors.note}
+                className={otherNeedsNote ? 'input-warning' : ''}
+              >
                 <input
                   id="trf-note"
                   type="text"
-                  placeholder={reason === 'Other' ? 'Explain the reason' : 'Optional reference notes'}
+                  placeholder={reason === 'Other' ? 'Explain the reason' : 'Optional reference notes, e.g. Van 1 restock'}
                   value={note}
                   onChange={(e) => setNote(e.target.value)}
-                  aria-label="Note"
                 />
-                {otherNeedsNote && <span className="field-help">A note is required when the reason is Other.</span>}
-              </label>
+              </Field>
             </div>
           </section>
         </div>
@@ -546,17 +565,18 @@ export default function NewWarehouseTransferPage() {
             <strong data-testid="trf-total-value">{money(totalValue)}</strong>
           </div>
           {shortRows.length > 0 && (
-            <p className="summary-note" style={{ color: '#f3c98b' }}>
+            <p className="summary-note stock-summary-warning">
               Not enough stock in {sourceName} for {shortRows.map((r) => r.product.name).join(', ')}.
             </p>
           )}
           <button
             type="button"
-            className="primary-button submit-invoice"
+            className="btn btn-primary submit-invoice"
             onClick={handleSubmit}
             disabled={!canSubmit}
+            aria-busy={submitting || undefined}
           >
-            {submitting
+            <Icon name="truck" size={16} /> {submitting
               ? 'Transferring...'
               : `Execute transfer${rows.length > 1 ? ` (${rows.length} products)` : ''}`}
           </button>

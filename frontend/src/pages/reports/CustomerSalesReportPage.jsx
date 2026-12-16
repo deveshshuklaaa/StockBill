@@ -1,10 +1,10 @@
 import { useEffect, useState } from 'react'
 import { Link } from 'react-router-dom'
-import { apiErrorMessage, apiForbiddenMessage } from '../../api/client'
+import { apiForbiddenMessage } from '../../api/client'
 import { fetchCustomerSalesReport } from '../../api/reports'
 import StatusMessage from '../../components/StatusMessage'
-import ReportsShared from '../../components/ReportsShared'
-import { useReportRange, startOfMonth, today } from '../../components/ReportsShared'
+import ReportFilters, { MetricCard, ReportEmpty, ReportSummary, useReportRange, startOfMonth, today } from '../../components/ReportsShared'
+import { PageHeader } from '../../components/ui'
 
 function money(value) { return `₹${Number(value || 0).toLocaleString('en-IN', { minimumFractionDigits: 2 })}` }
 
@@ -27,32 +27,29 @@ export default function CustomerSalesReportPage() {
   }, [range])
 
   return <section className="page-section">
-    <header className="page-header">
-      <div><p className="eyebrow">Reports / relationships</p><h1>Customer Sales</h1><p className="page-subtitle">POSTED sales by customer. Outstanding is the customer account's authoritative all-time balance.</p></div>
-    </header>
+    <PageHeader eyebrow="Reports / relationships" title="Customer Sales" subtitle="POSTED sales by customer. Outstanding is the customer account's authoritative all-time balance." />
     <StatusMessage>{error}</StatusMessage>
 
+    <ReportFilters from={fromInput} to={toInput} onFrom={setFromInput} onTo={setToInput} onApply={apply} />
+
     <div className="table-frame">
-      <div className="table-meta">
-        <span>{busy ? 'Calculating...' : `${report ? report.invoice_count : 0} posted invoice${report?.invoice_count === 1 ? '' : 's'} · ${range.from} → ${range.to}`}</span>
-        <ReportsShared from={fromInput} to={toInput} onFrom={setFromInput} onTo={setToInput} onApply={apply} />
-      </div>
+      <ReportSummary busy={busy}>{`${report ? report.invoice_count : 0} posted invoice${report?.invoice_count === 1 ? '' : 's'} · ${range.from} → ${range.to}`}</ReportSummary>
 
       {report && <div className="metric-grid">
-        <div className="metric-card"><div className="metric-label">Total sales</div><div className="metric-value">{money(report.total_sales)}</div></div>
-        <div className="metric-card"><div className="metric-label">Payments received</div><div className="metric-value">{money(report.payment_amount)}</div><div className="metric-hint">{report.payment_count} payment(s) in period</div></div>
+        <MetricCard label="Total sales" value={money(report.total_sales)} />
+        <MetricCard label="Payments received" value={money(report.payment_amount)} hint={`${report.payment_count} payment(s) in period`} />
       </div>}
 
       {report && (report.by_customer.length === 0
-        ? <div className="empty-state">No posted sales in this period.</div>
+        ? <ReportEmpty>No posted sales in this period.</ReportEmpty>
         : <div className="table-scroll"><table>
-          <thead><tr><th>Customer</th><th style={{ textAlign: 'right' }}>Invoices</th><th style={{ textAlign: 'right' }}>Sales value</th><th style={{ textAlign: 'right' }}>Outstanding (all-time)</th><th aria-label="Actions" /></tr></thead>
+          <thead><tr><th>Customer</th><th className="num">Invoices</th><th className="num">Sales value</th><th className="num">Outstanding (all-time)</th><th aria-label="Actions" /></tr></thead>
           <tbody>{report.by_customer.map((row) => <tr key={row.customer_id || 'walk-in'}>
             <td><strong>{row.is_walk_in ? 'Walk-in customer' : row.customer_name}</strong>{row.is_walk_in && <small>Cash sale without account</small>}</td>
-            <td style={{ textAlign: 'right' }}>{row.invoice_count}</td>
-            <td style={{ textAlign: 'right' }}>{money(row.sales_value)}</td>
-            <td style={{ textAlign: 'right' }}>{row.outstanding_balance != null ? <strong className={Number(row.outstanding_balance) > 0 ? 'balance due' : ''}>{money(row.outstanding_balance)}</strong> : '—'}</td>
-            <td>{row.customer_id && <Link className="text-button" to={`/customers/${row.customer_id}`}>View</Link>}</td>
+            <td className="num">{row.invoice_count}</td>
+            <td className="num">{money(row.sales_value)}</td>
+            <td className="num">{row.outstanding_balance != null ? <strong className={Number(row.outstanding_balance) > 0 ? 'balance due' : ''}>{money(row.outstanding_balance)}</strong> : '—'}</td>
+            <td>{row.customer_id && <Link className="btn btn-link btn-sm" to={`/customers/${row.customer_id}`}>View</Link>}</td>
           </tr>)}</tbody>
         </table></div>)}
     </div>

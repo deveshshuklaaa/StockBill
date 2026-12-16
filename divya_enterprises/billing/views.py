@@ -33,6 +33,7 @@ from .services import (
 from .logo import MAX_UPLOAD_BYTES, STORED_CONTENT_TYPE, LogoError, normalize_logo
 from .pdf import render_invoice_html
 from .pdf_engine import build_invoice_a5_pdf
+from .xlsx_export import brand_workbook_bytes
 
 
 class BillingSettingsView(APIView):
@@ -593,7 +594,7 @@ class InvoiceItemSummaryExportView(APIView):
     def post(self, request):
         invoice_ids = request.data.get("invoice_ids")
         summary_data = build_selected_invoices_item_summary(invoice_ids)
-        xlsx_bytes = build_item_summary_xlsx(summary_data)
+        xlsx_bytes = brand_workbook_bytes(build_item_summary_xlsx(summary_data))
 
         date_str = timezone.localdate().strftime("%Y-%m-%d")
         filename = f"StockBill_Item_Wise_Summary_{date_str}.xlsx"

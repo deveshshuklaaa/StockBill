@@ -1,0 +1,39 @@
+/* Customers and suppliers: lists, forms, ledgers and statements. */
+/* Filter bar above a list table (search, status, type). Wraps to a grid on narrow screens. */
+.party-filters { display: grid; grid-template-columns: repeat(auto-fit, minmax(160px, 1fr)); gap: var(--sp-3) var(--sp-4); align-items: end; padding: var(--sp-4) var(--sp-5); border-bottom: 1px solid var(--color-border); background: var(--color-surface-alt); border-radius: var(--r-lg) var(--r-lg) 0 0; }
+.party-filters .ui-field input, .party-filters .ui-field select { width: 100%; }
+.party-filters .party-filters-search { grid-column: span 2; }
+.customer-form-container { scroll-margin-top: var(--sp-5); }
+
+/* Supplier ledger: scroll the table inside its card at narrow widths; print it whole. */
+.ledger-table-scroll { overflow-x: auto; max-width: 100%; -webkit-overflow-scrolling: touch; }
+
+/* Customer detail */
+.customer-pricing-section { margin: var(--sp-7) 0 var(--sp-4); }
+.pricing-head { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: var(--sp-3); margin-bottom: var(--sp-2); }
+.pricing-head .eyebrow, .pricing-head h2 { margin: 0; }
+.pricing-head h2 { margin-top: var(--sp-1); font-size: var(--fs-lg); font-weight: var(--fw-semibold); }
+.pricing-note { margin: 0 0 var(--sp-3); font-size: var(--fs-base); color: var(--color-text-muted); }
+.pricing-add { display: flex; flex-wrap: wrap; gap: var(--sp-3); align-items: end; padding: var(--sp-3) var(--sp-4); margin-bottom: var(--sp-3); background: var(--color-surface-alt); border: 1px solid var(--color-border); border-radius: var(--r-md); }
+.pricing-add .ui-field { width: 160px; }
+.pricing-table-frame { border: 1px solid var(--color-border); border-radius: var(--r-md); }
+.pricing-rate { display: flex; align-items: center; gap: var(--sp-2); }
+.pricing-rate input { width: 120px; min-height: var(--control-h-sm); }
+.pricing-unit { font-size: var(--fs-xs); color: var(--color-text-muted); }
+.row-actions-end { display: flex; justify-content: flex-end; gap: var(--sp-2); }
+.section-eyebrow { margin: var(--sp-7) 0 var(--sp-3); display: block; }
+.detail-note { margin: 0 0 var(--sp-3); }
+
+@media (max-width: 850px) {
+  .party-filters .party-filters-search { grid-column: 1 / -1; }
+}
+@media (max-width: 560px) {
+  .party-filters { grid-template-columns: 1fr 1fr; padding: var(--sp-3) var(--sp-4); }
+  .pricing-add .ui-field { width: 100%; }
+  .pricing-add .btn { width: 100%; }
+}
+
+/* Row action buttons in list tables */
+.table-actions { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-2); }
+.btn-ghost.is-danger { color: var(--status-danger-text); border-color: var(--color-danger-border); }
+.btn-ghost.is-danger:hover:not(:disabled) { background: var(--status-danger-bg); border-color: var(--status-danger-text); }

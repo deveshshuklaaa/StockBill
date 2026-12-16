@@ -145,3 +145,16 @@ describe('variantSummary', () => {
     expect(variantSummary(product)).toBe('')
   })
 })
+import { formatDate } from '../utils/format'
+
+describe('formatDate', () => {
+  it('turns ISO dates and datetimes into dd-mm-yyyy', () => {
+    expect(formatDate('2026-12-16')).toBe('16-12-2026')
+    expect(formatDate('2026-12-16T10:30:00+05:30')).toBe('16-12-2026')
+  })
+  it('passes through blanks and non-ISO values', () => {
+    expect(formatDate('')).toBe('')
+    expect(formatDate(null)).toBe('')
+    expect(formatDate('16/12/2026')).toBe('16/12/2026')
+  })
+})

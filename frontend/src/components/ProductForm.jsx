@@ -1,5 +1,10 @@
 import { useEffect, useState } from 'react'
 import api from '../api/client'
+import { useConfirm } from '../hooks/useConfirm'
+import { mapFieldErrors as sharedMapFieldErrors, focusFirstInvalid } from '../utils/formErrors'
+import { hsn, keepSaved, maxDecimals, nonNegativeNumber, required, validateForm } from '../utils/validators'
+import { Field, Icon } from './ui'
+import StatusMessage from './StatusMessage'
 
 // Shared metadata-driven product form used by both create (ProductsPage)
 // and edit (EditProductPage). Owns core fields, dynamic attribute rendering,
@@ -24,6 +29,8 @@ export function productFormFromProduct(product) {
     base_unit: product.base_unit || 'piece', tax: product.tax ?? '',
     hsn_sac: product.hsn_sac || '', is_tax_applicable: product.is_tax_applicable !== false,
     low_stock_threshold: product.low_stock_threshold ?? '0',
+    // Saved HSN, kept so a legacy code passes validation unchanged. Not sent to the API.
+    _saved_hsn_sac: product.hsn_sac || '',
   }
 }
 
@@ -69,25 +76,44 @@ export function attributeErrorText(schema, value) {
   return ''
 }
 
-export function mapFieldErrors(errors, schema) {
+// Map a DRF 400 body onto form fields via the shared mapper. Attribute errors
+// ({attributes: ['Net weight must ...']}) are routed back onto their inputs
+// where recognisable; anything else stays in `attributes` for the banner.
+function mapProductErrors(error, schema = []) {
+  const { fieldErrors, nonFieldError } = sharedMapFieldErrors(error)
   const mapped = {}
-  Object.entries(errors || {}).forEach(([key, messages]) => {
-    if (key === 'attributes' && Array.isArray(messages)) {
-      // Attribute errors map back onto their inputs where recognisable.
-      messages.forEach((message) => {
-        if (message.includes('units_per_master_box')) {
-          mapped.units_per_master_box = message
-        } else {
-          const match = schema.find((s) => message.includes(s.name) || message.includes(s.code))
-          if (match) mapped[match.code] = message
-          else mapped.attributes = (mapped.attributes || []).concat(message)
-        }
-      })
+  Object.entries(fieldErrors).forEach(([key, message]) => {
+    if (key === 'attributes' || key.startsWith('attributes.')) {
+      if (message.includes('units_per_master_box')) {
+        mapped.units_per_master_box = message
+      } else {
+        const match = schema.find((s) => message.includes(s.name) || message.includes(s.code))
+        if (match) mapped[match.code] = message
+        else mapped.attributes = mapped.attributes ? `${mapped.attributes}, ${message}` : message
+      }
     } else {
-      mapped[key] = Array.isArray(messages) ? messages.join(', ') : String(messages)
+      mapped[key] = message
     }
   })
-  return mapped
+  return { fieldErrors: mapped, nonFieldError }
+}
+
+// Validate the whole form; returns {field: message}. Used on submit and (per field) on blur.
+function validateProductForm(form, schema = [], attributeValues = {}) {
+  const errors = validateForm(form, {
+    name: [required],
+    hsn_sac: [keepSaved(form._saved_hsn_sac, hsn)],
+    mrp: [nonNegativeNumber, maxDecimals(2)],
+    low_stock_threshold: [nonNegativeNumber],
+  })
+  const boxError = validateUnitsPerMasterBox(form.units_per_master_box)
+  if (boxError) errors.units_per_master_box = boxError
+  schema.forEach((s) => {
+    if (s.code === 'units_per_master_box') return
+    const problem = attributeErrorText(s, attributeValues[s.code])
+    if (problem) errors[s.code] = problem
+  })
+  return errors
 }
 
 // Fetch the attribute schema for a category (empty list when none selected).
@@ -161,19 +187,44 @@ export default function ProductForm({
   submitting,
   submitLabel,
 }) {
+  const confirm = useConfirm()
   const [categoryChoice, setCategoryChoice] = useState(null)
+  // Errors found on blur; cleared as the user edits. Submit/server errors arrive via `fieldErrors`.
+  const [blurErrors, setBlurErrors] = useState({})
+  const errorFor = (name) => fieldErrors[name] || blurErrors[name]
 
   useEffect(() => {
     const match = categories.find((c) => String(c.id) === String(form.catalogue_category))
     setCategoryChoice(match || null)
   }, [form.catalogue_category, categories])
 
+  function checkField(name) {
+    const all = validateProductForm(form, schema, attributeValues)
+    setBlurErrors((current) => {
+      const next = { ...current }
+      if (all[name]) next[name] = all[name]
+      else delete next[name]
+      return next
+    })
+  }
+
+  function clearBlur(name) {
+    setBlurErrors((current) => {
+      if (!current[name]) return current
+      const next = { ...current }
+      delete next[name]
+      return next
+    })
+  }
+
   function change(event) {
     const { name, value, type, checked } = event.target
+    clearBlur(name)
     setForm((current) => ({ ...current, [name]: type === 'checkbox' ? checked : value }))
   }
 
   function changeAttribute(code, value) {
+    clearBlur(code)
     setAttributeValues((current) => ({ ...current, [code]: value }))
   }
 
@@ -189,78 +240,100 @@ export default function ProductForm({
     Object.entries(attributeValues).forEach(([code, value]) => {
       if (newCodes.has(code)) preserved[code] = value
     })
-    if (dropping.length > 0 && !window.confirm(`Changing the category will discard: ${dropping.join(', ')}. Continue?`)) {
-      return // keep old selection
+    if (dropping.length > 0) {
+      const ok = await confirm({
+        title: 'Change category?',
+        body: `Changing the category will discard: ${dropping.join(', ')}.`,
+        tone: 'danger',
+        confirmLabel: 'Discard and change',
+      })
+      if (!ok) return // keep old selection
     }
     setForm((current) => ({ ...current, catalogue_category: newCategoryId }))
     setAttributeValues(preserved)
   }
 
-  return <form className="record-form" onSubmit={onSubmit}>
+  const visibleSchema = schema.filter((s) => s.code !== 'units_per_master_box')
+  const blur = (name) => () => checkField(name)
+
+  return <form className="record-form product-form" onSubmit={onSubmit} noValidate>
     <div className="form-heading">
       <div>
         <p className="eyebrow">{mode === 'edit' ? 'Edit record' : 'New record'}</p>
         <h2>{mode === 'edit' ? 'Update product' : 'Add product'}</h2>
       </div>
-      <button type="button" className="quiet-button" onClick={onCancel}>Close</button>
+      <button type="button" className="btn btn-ghost btn-sm" onClick={onCancel}><Icon name="x" size={14} /> Close</button>
     </div>
 
-    {fieldErrors.attributes && <div className="status-message error">{Array.isArray(fieldErrors.attributes) ? fieldErrors.attributes.join(', ') : fieldErrors.attributes}</div>}
+    <StatusMessage>{Array.isArray(fieldErrors.attributes) ? fieldErrors.attributes.join(', ') : fieldErrors.attributes}</StatusMessage>
 
     <p className="eyebrow">Basic details</p>
     <div className="form-grid">
-      <label>Product name<input ref={firstInputRef} name="name" value={form.name} onChange={change} required aria-required="true" /></label>
-      <label>SKU (internal)<input name="sku" value={form.sku} onChange={change} placeholder="Leave blank for none" /></label>
-      <label>Category<select name="catalogue_category" value={form.catalogue_category} onChange={changeCategory} aria-label="Product category"><option value="">None</option>{categories.map((c) => <option key={c.id} value={c.id}>{c.name}{c.is_active ? '' : ' (inactive)'}</option>)}</select></label>
-      <label>Brand<input name="brand" value={form.brand} onChange={change} /></label>
+      <Field label="Product name" required error={errorFor('name')}>
+        <input ref={firstInputRef} name="name" value={form.name} onChange={change} onBlur={blur('name')} placeholder="Chheda Banana Chips 200g" maxLength={255} />
+      </Field>
+      <Field label="SKU (internal)" error={errorFor('sku')} hint="Leave blank for none">
+        <input name="sku" value={form.sku} onChange={change} placeholder="CHD-BNC-200" />
+      </Field>
+      <Field label="Category" error={errorFor('catalogue_category')}>
+        <select name="catalogue_category" value={form.catalogue_category} onChange={changeCategory}><option value="">None</option>{categories.map((c) => <option key={c.id} value={c.id}>{c.name}{c.is_active ? '' : ' (inactive)'}</option>)}</select>
+      </Field>
+      <Field label="Brand" error={errorFor('brand')}>
+        <input name="brand" value={form.brand} onChange={change} placeholder="Chheda" />
+      </Field>
     </div>
 
-    {categoryChoice && schema.filter((s) => s.code !== 'units_per_master_box').length > 0 && <>
+    {categoryChoice && visibleSchema.length > 0 && <>
       <p className="eyebrow">{categoryChoice.name} attributes</p>
       <div className="form-grid">
-        {schema.filter((s) => s.code !== 'units_per_master_box').map((s) => {
+        {visibleSchema.map((s) => {
           const value = attributeValues[s.code] ?? ''
-          const problem = fieldErrors[s.code] || attributeErrorText(s, value)
-          return <label key={s.code} className={problem ? 'input-warning' : ''}>
-            {s.name}{s.is_required ? ' *' : ''}{s.unit ? ` (${s.unit})` : ''}
-            {s.data_type === 'CHOICE'
-              ? <select value={value} onChange={(e) => changeAttribute(s.code, e.target.value)} required={s.is_required} aria-required={s.is_required ? 'true' : undefined}>
-                  <option value="">Select {s.name}...</option>
-                  {s.choices.map((choice) => <option key={choice.value} value={choice.value}>{choice.label}</option>)}
-                </select>
-              : s.data_type === 'BOOLEAN'
-                ? <select value={value} onChange={(e) => changeAttribute(s.code, e.target.value === '' ? '' : e.target.value === 'true')} aria-label={s.name}>
-                    <option value="">Not set</option>
-                    <option value="true">Yes</option>
-                    <option value="false">No</option>
-                  </select>
-                : <input
-                    type={attributeInputType(s)}
-                    step={attributeStep(s)}
-                    value={value}
-                    onChange={(e) => changeAttribute(s.code, e.target.value)}
-                    placeholder={attributePlaceholder(s)}
-                    required={s.is_required}
-                    aria-required={s.is_required ? 'true' : undefined}
-                    aria-label={s.name}
-                  />}
-            {s.description && <small className="field-help">{s.description}</small>}
-            {problem && <small className="field-error" role="alert">{problem}</small>}
-          </label>
+          const label = `${s.name}${s.unit ? ` (${s.unit})` : ''}`
+          const common = { error: errorFor(s.code), required: Boolean(s.is_required), hint: s.description || undefined }
+          if (s.data_type === 'CHOICE') {
+            return <Field key={s.code} label={label} {...common}>
+              <select value={value} onChange={(e) => changeAttribute(s.code, e.target.value)} onBlur={blur(s.code)}>
+                <option value="">Select {s.name}...</option>
+                {s.choices.map((choice) => <option key={choice.value} value={choice.value}>{choice.label}</option>)}
+              </select>
+            </Field>
+          }
+          if (s.data_type === 'BOOLEAN') {
+            return <Field key={s.code} label={label} {...common}>
+              <select value={value} onChange={(e) => changeAttribute(s.code, e.target.value === '' ? '' : e.target.value === 'true')}>
+                <option value="">Not set</option>
+                <option value="true">Yes</option>
+                <option value="false">No</option>
+              </select>
+            </Field>
+          }
+          return <Field key={s.code} label={label} {...common}>
+            <input
+              type={attributeInputType(s)}
+              step={attributeStep(s)}
+              value={value}
+              onChange={(e) => changeAttribute(s.code, e.target.value)}
+              onBlur={blur(s.code)}
+              placeholder={attributePlaceholder(s)}
+            />
+          </Field>
         })}
       </div>
     </>}
 
     <p className="eyebrow">Commercial</p>
     <div className="form-grid">
-      <label>MRP (printed)<input name="mrp" type="number" min="0" step="0.01" value={form.mrp} onChange={change} aria-describedby="mrp-help" /><small id="mrp-help" className="field-help">Manufacturer's printed maximum retail price. Purchase cost comes from posted purchases; selling rates come from the actual invoice.</small></label>
+      <Field label="MRP (printed)" error={errorFor('mrp')} hint="Manufacturer's printed maximum retail price. Purchase cost comes from posted purchases; selling rates come from the actual invoice.">
+        <input name="mrp" type="number" min="0" step="0.01" inputMode="decimal" value={form.mrp} onChange={change} onBlur={blur('mrp')} placeholder="550.00" className="inv-num" />
+      </Field>
     </div>
 
     <p className="eyebrow">Unit and packaging</p>
     <div className="form-grid">
-      <label>Base unit<select name="base_unit" value={form.base_unit} onChange={change}><option value="piece">Piece</option><option value="box">Box</option><option value="carton">Carton</option></select></label>
-      <label className={fieldErrors.units_per_master_box ? 'input-warning' : ''}>
-        Units per Master Box
+      <Field label="Base unit" error={errorFor('base_unit')}>
+        <select name="base_unit" value={form.base_unit} onChange={change}><option value="piece">Piece</option><option value="box">Box</option><option value="carton">Carton</option></select>
+      </Field>
+      <Field label="Units per Master Box" error={errorFor('units_per_master_box')} hint="Pieces per master box, e.g. 24. Leave blank if not applicable.">
         <input
           name="units_per_master_box"
           type="number"
@@ -268,23 +341,30 @@ export default function ProductForm({
           step="1"
           value={form.units_per_master_box ?? ''}
           onChange={change}
+          onBlur={blur('units_per_master_box')}
           placeholder="24"
-          aria-label="Units per Master Box"
+          className="inv-num"
         />
-        <small className="field-help">Pieces per master box, e.g. 24. Leave blank if not applicable.</small>
-        {fieldErrors.units_per_master_box && (
-          <small className="field-error" role="alert">{fieldErrors.units_per_master_box}</small>
-        )}
-      </label>
-      <label>Tax<select name="tax" value={form.tax} onChange={change} aria-label="GST tax rate"><option value="">None configured</option>{taxRates.map((rate) => <option key={rate.id} value={rate.id}>{rate.name} ({Number(rate.rate).toFixed(0)}%)</option>)}</select></label>
-      <label>HSN/SAC<input name="hsn_sac" value={form.hsn_sac} onChange={change} /></label>
+      </Field>
+      <Field label="GST tax rate" error={errorFor('tax')}>
+        <select name="tax" value={form.tax} onChange={change}><option value="">None configured</option>{taxRates.map((rate) => <option key={rate.id} value={rate.id}>{rate.name} ({Number(rate.rate).toFixed(0)}%)</option>)}</select>
+      </Field>
+      <Field label="HSN/SAC" error={errorFor('hsn_sac')} hint="4, 6 or 8 digits">
+        <input name="hsn_sac" value={form.hsn_sac} onChange={change} onBlur={blur('hsn_sac')} placeholder="0405" inputMode="numeric" maxLength={8} />
+      </Field>
       <label className="checkbox-label"><input type="checkbox" name="is_tax_applicable" checked={form.is_tax_applicable} onChange={change} /> Tax applicable</label>
-      <label>Low-stock threshold<input name="low_stock_threshold" type="number" min="0" step="0.001" value={form.low_stock_threshold} onChange={change} /></label>
+      <Field label="Low-stock threshold" error={errorFor('low_stock_threshold')} hint="Shows a Low stock badge at or below this quantity">
+        <input name="low_stock_threshold" type="number" min="0" step="0.001" value={form.low_stock_threshold} onChange={change} onBlur={blur('low_stock_threshold')} placeholder="10" className="inv-num" />
+      </Field>
     </div>
 
     <div className="form-actions">
-      <button type="button" className="quiet-button" onClick={onCancel}>Cancel</button>
-      <button className="primary-button" disabled={submitting}>{submitting ? 'Saving...' : submitLabel}</button>
+      <button type="button" className="btn btn-ghost" onClick={onCancel}>Cancel</button>
+      <button type="submit" className="btn btn-primary" disabled={submitting} aria-busy={submitting || undefined}>{submitting ? 'Saving...' : <><Icon name="save" size={16} /> {submitLabel}</>}</button>
     </div>
   </form>
 }
+
+// Shared helpers, attached to the component so other forms can reuse them without extra named exports.
+ProductForm.validate = validateProductForm
+ProductForm.mapErrors = mapProductErrors

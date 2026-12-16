@@ -109,11 +109,11 @@ describe('NewInvoicePage Line Item Layout and Functionality', () => {
     // 4. Verify compact customer rate indicator is present
     expect(screen.getByText(/✓ Customer MRP rate \(₹8.10\/pc\)/i)).toBeInTheDocument()
 
-    // 5. Verify Discount input and % indicator
+    // 5. Verify Discount input and ₹ indicator (discount_amount is rupees, not a percentage)
     const discInput = screen.getByLabelText(/Discount for Chheda's Salt-n-Pepper Banana Chips/i)
     expect(discInput).toBeInTheDocument()
     expect(discInput).toHaveValue(0)
-    expect(screen.getByText('%')).toBeInTheDocument()
+    expect(screen.getByText('₹')).toBeInTheDocument()
 
     // 6. Verify GST slab and line total calculation (1 pc @ 8.10 with 5% GST = 8.10 * 1.05 = 8.505)
     expect(screen.getAllByText('5%').length).toBeGreaterThan(0)
@@ -168,6 +168,69 @@ describe('NewInvoicePage Line Item Layout and Functionality', () => {
     // Net taxable: 125.00 - 5.00 = 120.00, GST 5% = 6.00, total = 126.00
     await waitFor(() => {
       expect(screen.getAllByText('₹126.00').length).toBe(2)
+    })
+  })
+
+  describe('validation and header', () => {
+    async function addBananaLine(user) {
+      await user.type(screen.getByLabelText('Search products'), 'Banana')
+      await user.click(await screen.findByText("Chheda's Salt-n-Pepper Banana Chips"))
+      await screen.findByLabelText(/Quantity for Chheda's Salt-n-Pepper Banana Chips/i)
+    }
+
+    it('links back to the invoices list', async () => {
+      render(<MemoryRouter><NewInvoicePage /></MemoryRouter>)
+      const link = await screen.findByRole('link', { name: /Back to invoices/ })
+      expect(link.getAttribute('href')).toBe('/invoices')
+      expect(screen.queryByText(/Back to products/)).not.toBeInTheDocument()
+    })
+
+    it('shows an error and blocks submit when the place of supply is not a valid state code', async () => {
+      const user = userEvent.setup()
+      const post = vi.spyOn(api, 'post').mockResolvedValue({ data: { id: 1 } })
+      render(<MemoryRouter><NewInvoicePage /></MemoryRouter>)
+      await screen.findByText('Walk-in (no account)')
+      await addBananaLine(user)
+
+      const place = screen.getByLabelText(/Place of supply/)
+      await user.type(place, '99')
+      await user.tab()
+      expect(await screen.findByText('Enter a valid 2-digit state code')).toBeInTheDocument()
+      expect(place).toHaveAttribute('aria-invalid', 'true')
+
+      await user.click(screen.getByRole('button', { name: /Create invoice/ }))
+      expect(post).not.toHaveBeenCalled()
+    })
+
+    it('warns, without blocking, when the place of supply differs from the customer GSTIN state', async () => {
+      const user = userEvent.setup()
+      render(<MemoryRouter><NewInvoicePage /></MemoryRouter>)
+      await screen.findByText('Walk-in (no account)')
+      await user.type(screen.getByLabelText('Search customer'), 'ABC')
+      await user.click(await screen.findByText('ABC Traders'))
+      const place = screen.getByLabelText(/Place of supply/)
+      expect(place).toHaveValue('27')
+      await user.clear(place)
+      await user.type(place, '29')
+      expect(await screen.findByText('GSTIN state code does not match the selected state')).toBeInTheDocument()
+      expect(place).not.toHaveAttribute('aria-invalid', 'true')
+    })
+
+    it('rejects a zero quantity and focuses the quantity field', async () => {
+      const user = userEvent.setup()
+      const post = vi.spyOn(api, 'post').mockResolvedValue({ data: { id: 1 } })
+      render(<MemoryRouter><NewInvoicePage /></MemoryRouter>)
+      await screen.findByText('Walk-in (no account)')
+      await addBananaLine(user)
+
+      const qty = screen.getByLabelText(/Quantity for Chheda's Salt-n-Pepper Banana Chips/i)
+      await user.clear(qty)
+      await user.type(qty, '0')
+      await user.click(screen.getByRole('button', { name: /Create invoice/ }))
+
+      expect(post).not.toHaveBeenCalled()
+      expect(qty).toHaveAttribute('aria-invalid', 'true')
+      expect(qty).toHaveFocus()
     })
   })
 })

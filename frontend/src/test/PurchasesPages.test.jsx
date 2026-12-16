@@ -1,4 +1,4 @@
-import { render, screen, waitFor } from '@testing-library/react'
+import { render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { MemoryRouter, Route, Routes } from 'react-router-dom'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
@@ -8,6 +8,8 @@ import PurchaseDetailPage from '../pages/PurchaseDetailPage'
 import * as purchasesApi from '../api/purchases'
 import * as suppliersApi from '../api/suppliers'
 import api from '../api/client'
+import { ToastProvider } from '../components/Toast'
+import { ConfirmProvider } from '../hooks/useConfirm'
 
 const useAuth = vi.hoisted(() => vi.fn(() => ({ user: { id: 1, username: 'admin', role: 'admin' }, token: 'tok', loading: false })))
 vi.mock('../context/AuthContext', () => ({ useAuth }))
@@ -156,7 +158,7 @@ describe('Purchases List and Draft Reopen / Edit Flow', () => {
     expect(screen.queryByRole('link', { name: /View \/ Edit draft purchase 44/i })).not.toBeInTheDocument()
   })
 
-  it('1b. Delete on a draft row opens a visible confirmation overlay and deletes on confirm', async () => {
+  it('1b. Delete on a draft row asks for confirmation in a dialog and deletes on confirm', async () => {
     const user = userEvent.setup()
     vi.spyOn(purchasesApi, 'fetchPurchases').mockResolvedValue({
       count: 2,
@@ -165,25 +167,48 @@ describe('Purchases List and Draft Reopen / Edit Flow', () => {
     const deleteSpy = vi.spyOn(purchasesApi, 'deletePurchase').mockResolvedValue(undefined)
 
     render(
-      <MemoryRouter>
-        <PurchasesPage />
-      </MemoryRouter>
+      <ToastProvider>
+        <ConfirmProvider>
+          <MemoryRouter>
+            <PurchasesPage />
+          </MemoryRouter>
+        </ConfirmProvider>
+      </ToastProvider>
     )
 
     await user.click(await screen.findByRole('button', { name: /Delete draft purchase 42/i }))
 
-    // The dialog must be a fixed, on-top overlay; unstyled, it rendered
-    // below the table and the Delete button looked like it did nothing.
-    const dialog = screen.getByRole('dialog', { name: 'Delete Draft Purchase' })
-    expect(dialog.style.position).toBe('fixed')
-    expect(Number(dialog.style.zIndex)).toBeGreaterThan(0)
+    const dialog = screen.getByRole('alertdialog', { name: 'Delete draft purchase?' })
+    expect(deleteSpy).not.toHaveBeenCalled()
 
-    await user.click(screen.getByRole('button', { name: 'Delete Draft' }))
+    await user.click(within(dialog).getByRole('button', { name: 'Yes, delete' }))
 
-    expect(deleteSpy).toHaveBeenCalledWith(42)
+    await waitFor(() => expect(deleteSpy).toHaveBeenCalledWith(42))
     await waitFor(() => expect(screen.queryByText('Draft #42')).not.toBeInTheDocument())
-    expect(screen.getByText(/deleted successfully/i)).toBeInTheDocument()
-    expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
+    expect(await screen.findByText(/deleted successfully/i)).toBeInTheDocument()
+    expect(screen.queryByRole('alertdialog')).not.toBeInTheDocument()
+  })
+
+  it('1c. Cancelling the delete confirmation keeps the draft', async () => {
+    const user = userEvent.setup()
+    vi.spyOn(purchasesApi, 'fetchPurchases').mockResolvedValue({ count: 1, results: [SAMPLE_DRAFT_PURCHASE] })
+    const deleteSpy = vi.spyOn(purchasesApi, 'deletePurchase').mockResolvedValue(undefined)
+
+    render(
+      <ToastProvider>
+        <ConfirmProvider>
+          <MemoryRouter>
+            <PurchasesPage />
+          </MemoryRouter>
+        </ConfirmProvider>
+      </ToastProvider>
+    )
+
+    await user.click(await screen.findByRole('button', { name: /Delete draft purchase 42/i }))
+    await user.click(within(screen.getByRole('alertdialog')).getByRole('button', { name: 'Cancel' }))
+
+    expect(deleteSpy).not.toHaveBeenCalled()
+    expect(screen.getByText('Draft #42')).toBeInTheDocument()
   })
 
   it('2. Reopening a draft loads all previously entered information into the editor', async () => {
