@@ -457,7 +457,7 @@ describe('InvoiceDetailPage', () => {
     })
   })
 
-  it('renders Print Original and Print Duplicate on detail and triggers print', async () => {
+  it('renders a single Print invoice button on detail (no Duplicate/Reprint) and prints the original', async () => {
     const user = userEvent.setup()
     vi.spyOn(invoicesApi, 'fetchInvoice').mockResolvedValue(DETAIL)
     const printSpy = vi.spyOn(invoicesApi, 'printInvoicePdf').mockResolvedValue('blob:url')
@@ -465,19 +465,13 @@ describe('InvoiceDetailPage', () => {
     mountPage('detail', { route: '/invoices/11' })
     await screen.findByText('INV-20260912-1')
 
-    const origBtn = screen.getByRole('button', { name: 'Print Original' })
-    const dupBtn = screen.getByRole('button', { name: 'Print Duplicate' })
-    expect(origBtn).toBeInTheDocument()
-    expect(dupBtn).toBeInTheDocument()
-
-    await user.click(origBtn)
+    expect(screen.queryByRole('button', { name: /Duplicate/ })).not.toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: /Reprint/ })).not.toBeInTheDocument()
+    await user.click(screen.getByRole('button', { name: 'Print invoice' }))
     expect(printSpy).toHaveBeenCalledWith('11', { copy: 'original', invoiceNumber: 'INV-20260912-1' })
-
-    await user.click(dupBtn)
-    expect(printSpy).toHaveBeenCalledWith('11', { copy: 'duplicate', invoiceNumber: 'INV-20260912-1' })
   })
 
-  it('renders Print Original and Print Duplicate on posted history rows', async () => {
+  it('renders one Print button per posted row, without Duplicate/Reprint', async () => {
     const user = userEvent.setup()
     vi.spyOn(invoicesApi, 'fetchInvoices').mockResolvedValue(PAGE_1)
     const printSpy = vi.spyOn(invoicesApi, 'printInvoicePdf').mockResolvedValue('blob:url')
@@ -487,6 +481,7 @@ describe('InvoiceDetailPage', () => {
 
     const origButtons = screen.getAllByRole('button', { name: /Print original invoice/i })
     expect(origButtons.length).toBe(2) // 2 posted invoices in PAGE_1
+    expect(screen.queryByRole('button', { name: /duplicate invoice|reprint invoice/i })).not.toBeInTheDocument()
 
     await user.click(origButtons[0])
     expect(printSpy).toHaveBeenCalledWith(11, { copy: 'original', invoiceNumber: 'INV-20260912-1' })

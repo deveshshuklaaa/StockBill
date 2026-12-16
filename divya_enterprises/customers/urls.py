@@ -9,6 +9,7 @@ from .views import (
     CustomerMRPPricingLookupView,
     CustomerOutstandingExportView,
     CustomerReportView,
+    CustomerStatementExportView,
 )
 
 urlpatterns = [
@@ -17,6 +18,7 @@ urlpatterns = [
     path("customers/export/outstanding/", CustomerOutstandingExportView.as_view(), name="customer-outstanding-export"),
     path("customers/<int:pk>/", CustomerDetailView.as_view(), name="customer-detail"),
     path("customers/<int:pk>/report/", CustomerReportView.as_view(), name="customer-report"),
+    path("customers/<int:pk>/statement/export/", CustomerStatementExportView.as_view(), name="customer-statement-export"),
     path(
         "customers/<int:pk>/mrp-pricing/",
         CustomerMRPPricingListCreateView.as_view(),

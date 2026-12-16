@@ -37,3 +37,30 @@
 .table-actions { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-2); }
 .btn-ghost.is-danger { color: var(--status-danger-text); border-color: var(--color-danger-border); }
 .btn-ghost.is-danger:hover:not(:disabled) { background: var(--status-danger-bg); border-color: var(--status-danger-text); }
+
+/* ---------- Customer statement of account (print only) ----------
+   Mounted only while printing; :has() scoping hides the rest of the page and
+   a named page keeps its A4 portrait setup from leaking into other prints. */
+.printable-statement { display: none; page: customer-statement; }
+@page customer-statement { size: A4 portrait; margin: 12mm; }
+@media print {
+  body:has(.printable-statement) .page-section > :not(.printable-statement) { display: none !important; }
+  .printable-statement { display: block; color: var(--color-text); font-size: 9.5pt; }
+  .statement-doc-head { display: flex; justify-content: space-between; align-items: flex-end; gap: var(--sp-4); padding-bottom: var(--sp-2); border-bottom: 2px solid var(--color-primary-hover); }
+  .statement-doc-head h1 { margin: 0; font-size: 15pt; }
+  .statement-doc-head p { margin: var(--sp-1) 0 0; color: var(--color-text-muted); font-size: 8.5pt; }
+  .statement-doc-head h2 { margin: 0; font-size: 11pt; text-transform: uppercase; letter-spacing: .06em; color: var(--color-primary-hover); }
+  .statement-doc-meta { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--sp-1) var(--sp-6); margin: var(--sp-3) 0; }
+  .statement-doc-meta div { display: flex; gap: var(--sp-2); }
+  .statement-doc-meta dt { min-width: 5.5rem; color: var(--color-text-muted); font-weight: var(--fw-semibold); }
+  .statement-doc-meta dd { margin: 0; }
+  .statement-doc-table { width: 100%; border-collapse: collapse; }
+  .statement-doc-table thead { display: table-header-group; }
+  .statement-doc-table th, .statement-doc-table td { border: 1px solid var(--color-border-strong); padding: 4px 6px; font-size: 8.5pt; }
+  .statement-doc-table th { background: var(--color-primary-soft); text-align: left; -webkit-print-color-adjust: exact; print-color-adjust: exact; }
+  .statement-doc-table .num { text-align: right; white-space: nowrap; font-variant-numeric: tabular-nums; }
+  .statement-doc-table tr { break-inside: avoid; }
+  .statement-doc-table tfoot td { font-weight: var(--fw-bold); background: var(--color-surface-alt); -webkit-print-color-adjust: exact; print-color-adjust: exact; }
+  .statement-doc-note { margin: var(--sp-2) 0 0; color: var(--color-text-muted); font-size: 8pt; }
+  .statement-doc-brand { display: flex; align-items: center; justify-content: flex-end; gap: var(--sp-2); margin-top: var(--sp-4); color: var(--color-text-muted); font-size: 8pt; }
+}

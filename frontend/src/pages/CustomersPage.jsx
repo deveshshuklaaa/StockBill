@@ -354,7 +354,7 @@ export default function CustomersPage() {
       ) : <div className="table-scroll"><table>
         <thead><tr><th>Customer</th><th>Phone</th><th>GSTIN</th><th>State</th><th className="num">Credit limit</th><th className="num">Outstanding</th><th>Status</th><th aria-label="Actions" /></tr></thead>
         <tbody>{customers.map((customer) => <tr key={customer.id} className={customer.is_active ? '' : 'archived-row'}>
-          <td><strong><Link className="btn btn-link" to={`/customers/${customer.id}`}>{customer.name}</Link></strong><small>{customer.customer_type}{customer.is_regular ? ' · regular' : ''}</small></td>
+          <td className="party-name-cell"><strong><Link className="btn btn-link" to={`/customers/${customer.id}`} title="Open customer ledger">{customer.name}</Link></strong><small>{customer.customer_type}{customer.is_regular ? ' · regular' : ''}</small></td>
           <td className="cell-nowrap">{customer.contact_info || '-'}</td>
           <td className="cell-mono">{customer.gstin || '-'}</td>
           <td>{customer.state || customer.state_code || '-'}</td>
@@ -362,7 +362,6 @@ export default function CustomersPage() {
           <td className="num"><strong className={Number(customer.outstanding_balance) > 0 ? 'balance due' : 'stock-value'}>{money(customer.outstanding_balance)}</strong></td>
           <td><StatusBadge status={customer.is_active ? 'ACTIVE' : 'ARCHIVED'} /></td>
           <td><div className="table-actions">
-            <Link className="btn btn-ghost btn-sm" to={`/customers/${customer.id}`}><Icon name="eye" size={14} /> View</Link>
             {isAdmin && <button type="button" className="btn btn-ghost btn-sm" onClick={() => beginEdit(customer)}><Icon name="edit" size={14} /> Edit</button>}
             {isAdmin && (customer.is_active
               ? <button type="button" className="btn btn-ghost btn-sm is-danger" onClick={() => archive(customer)}><Icon name="trash" size={14} /> Archive</button>

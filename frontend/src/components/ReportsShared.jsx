@@ -28,6 +28,13 @@ export function startOfMonth() {
   return localDateString(new Date(d.getFullYear(), d.getMonth(), 1))
 }
 
+// Indian financial year starts on 1 April: Jan-Mar belong to the FY that
+// began in April of the previous calendar year.
+export function startOfFinancialYear(now = new Date()) {
+  const year = now.getMonth() >= 3 ? now.getFullYear() : now.getFullYear() - 1
+  return localDateString(new Date(year, 3, 1))
+}
+
 // Date-range problems, keyed by field. From must be on or before To and
 // neither may be in the future (reports only cover days that have happened).
 // From / To date inputs with validation on blur. `showErrors` forces the

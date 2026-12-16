@@ -44,4 +44,4 @@ input.inv-num { text-align: right; }
 }
 
 /* Product names get room to breathe instead of wrapping word by word. */
-td.product-name-cell { min-width: 14rem; }
+td.product-name-cell { min-width: 12rem; }

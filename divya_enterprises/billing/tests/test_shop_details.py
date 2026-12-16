@@ -12,7 +12,6 @@ from rest_framework.test import APIClient, APITestCase
 
 from billing.models import BusinessProfile, Invoice
 from billing.pdf_engine import build_invoice_a5_pdf, layout_header_name
-from billing.reports import build_sales_gst_report_xlsx, get_sales_gst_report_data
 from billing.services import (
     PROFILE_INCOMPLETE_MESSAGE,
     build_item_summary_xlsx,
@@ -153,16 +152,6 @@ class NoHardCodedShopDetailsTests(ShopFixture, APITestCase):
         self.assertEqual(summary["business_name"], "Sharma General Store")
         sheet = openpyxl.load_workbook(BytesIO(build_item_summary_xlsx(summary))).active
         self.assertEqual(sheet["A1"].value, "Sharma General Store")
-
-    def test_sales_gst_report_uses_the_profile_name_or_blank(self):
-        today = timezone.localdate()
-        data = get_sales_gst_report_data(today, today)
-        self.assertEqual(data["seller"]["business_name"], "Sharma General Store")
-        BusinessProfile.objects.all().delete()
-        data = get_sales_gst_report_data(today, today)
-        self.assertEqual(data["seller"]["business_name"], "")
-        sheet = openpyxl.load_workbook(BytesIO(build_sales_gst_report_xlsx(data))).active
-        self.assertIn(sheet["A1"].value, ("", None))
 
     def test_new_profiles_have_no_built_in_terms(self):
         self.assertEqual(BusinessProfile._meta.get_field("terms_and_conditions").default, "")

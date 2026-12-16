@@ -67,9 +67,9 @@ export default function InvoicesPage() {
       .finally(() => { if (requestId === latestLoad.current) setBusy(false) })
   }, [page, search, stateFilter, paymentFilter, fromFilter, toFilter])
 
-  async function handlePrint(id, copy, invoiceNumber) {
+  async function handlePrint(id, invoiceNumber) {
     try {
-      await printInvoicePdf(id, { copy, invoiceNumber })
+      await printInvoicePdf(id, { copy: 'original', invoiceNumber })
     } catch (err) {
       toast.error(apiErrorMessage(err))
     }
@@ -229,12 +229,7 @@ export default function InvoicesPage() {
                 <Link className="btn btn-link btn-sm" to={`/invoices/${invoice.id}`}><Icon name="eye" size={14} /> View</Link>
               )}
               {invoice.state === 'POSTED' && (
-                <span className="print-group" role="group" aria-label={`Print invoice ${invoiceLabel(invoice)}`}>
-                  <Icon name="print" size={14} />
-                  <button type="button" className="btn btn-link btn-sm" onClick={() => handlePrint(invoice.id, 'original', invoice.invoice_number)} aria-label={`Print original invoice ${invoiceLabel(invoice)}`}>Original</button>
-                  <button type="button" className="btn btn-link btn-sm" onClick={() => handlePrint(invoice.id, 'duplicate', invoice.invoice_number)} aria-label={`Print duplicate invoice ${invoiceLabel(invoice)}`}>Duplicate</button>
-                  <button type="button" className="btn btn-link btn-sm" onClick={() => handlePrint(invoice.id, 'reprint', invoice.invoice_number)} aria-label={`Print reprint invoice ${invoiceLabel(invoice)}`}>Reprint</button>
-                </span>
+                <button type="button" className="btn btn-link btn-sm" onClick={() => handlePrint(invoice.id, invoice.invoice_number)} aria-label={`Print original invoice ${invoiceLabel(invoice)}`}><Icon name="print" size={14} /> Print</button>
               )}
               {invoice.state === 'CANCELLED' && invoice.replacement_invoice && (
                 <Link className="btn btn-link btn-sm" to={`/invoices/${invoice.replacement_invoice}`} aria-label={`View replacement for invoice ${invoiceLabel(invoice)}`}>Replacement →</Link>

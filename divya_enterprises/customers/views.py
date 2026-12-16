@@ -2,18 +2,22 @@ from datetime import date
 from decimal import Decimal, InvalidOperation
 
 from django.db.models import Q, Sum
+from django.http import HttpResponse
 from django.shortcuts import get_object_or_404
+from django.utils import timezone
+from django.utils.text import slugify
 from rest_framework import generics, permissions, status
 from rest_framework.exceptions import ValidationError
 from rest_framework.response import Response
 from rest_framework.views import APIView
 
-from accounts.permissions import IsAdminOrReadOnly, IsAdminUser
-from billing.xlsx_export import INTEGER, MONEY, Column, export_filename, xlsx_response
+from accounts.permissions import IsAdminOrReadOnly, IsAdminUser, IsStaffUser
+from billing.xlsx_export import INTEGER, MONEY, Column, brand_workbook_bytes, export_filename, xlsx_response
 from billing.models import AuditLog, CreditNote, Payment
 from inventory.models import Product
 from .models import Customer, CustomerMRPPricing
 from .serializers import CustomerMRPPricingSerializer, CustomerSerializer
+from .statement_export import build_customer_statement_xlsx, business_header
 
 
 def filter_customers(queryset, params):
@@ -412,8 +416,34 @@ class CustomerReportView(APIView):
                 "statement_opening_balance": statement["opening_balance"],
                 "statement_closing_balance": statement["closing_balance"],
                 "statement_current_balance": statement["current_balance"],
+                "business": business_header(),
             }
         )
+
+
+class CustomerStatementExportView(APIView):
+    """Printable customer statement of account (.xlsx); ?from= / ?to= optional.
+
+    Mirrors SupplierLedgerExportView. Built from the same ledger as the
+    customer report, so the closing balance with no ``to`` date equals
+    Customer.outstanding_balance.
+    """
+
+    permission_classes = [IsStaffUser]
+
+    def get(self, request, pk):
+        customer = get_object_or_404(Customer, pk=pk)
+        from_date, to_date = _parse_statement_dates(request.query_params)
+        statement = _customer_statement(customer, from_date, to_date)
+        xlsx_bytes = brand_workbook_bytes(build_customer_statement_xlsx(customer, statement, business_header()))
+        stamp = (to_date or timezone.localdate()).strftime("%Y%m%d")
+        filename = f"customer-statement-{slugify(customer.name) or customer.pk}-{stamp}.xlsx"
+        response = HttpResponse(
+            xlsx_bytes,
+            content_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+        )
+        response["Content-Disposition"] = f'attachment; filename="{filename}"'
+        return response
 
 
 class CustomerMRPPricingListCreateView(APIView):

@@ -38,7 +38,7 @@ function menuSections(isAdmin) {
       ...(isAdmin ? [['/purchases', 'Purchases'], ['/suppliers', 'Suppliers']] : []),
     ] },
     { title: 'Reports', links: [
-      ['/reports/sales', 'Sales'], ['/reports/sales-gst', 'Sales GST'], ['/reports/products', 'Product sales'],
+      ['/reports/sales', 'Sales'], ['/reports/products', 'Product sales'],
       ...(isAdmin ? [['/reports/purchases', 'Purchase summary']] : []),
       ['/reports/inventory', 'Stock valuation'], ['/reports/stock-movement', 'Stock movement'], ['/reports/top-products', 'Top products'],
       ...(isAdmin ? [['/reports/customers', 'Customer sales'], ['/reports/tax', 'GST summary'], ['/reports/profit', 'Profit']] : []),

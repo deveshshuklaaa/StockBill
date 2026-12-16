@@ -562,6 +562,10 @@ describe('CustomerDetailPage', () => {
     await screen.findByText('J K Traders')
 
     await user.click(screen.getByRole('button', { name: 'Reverse' }))
+    // Opens as a modal dialog with focus on its first field.
+    const dialog = screen.getByRole('dialog', { name: /Reverse payment #31/ })
+    expect(dialog).toHaveAttribute('aria-modal', 'true')
+    expect(screen.getByLabelText('Reversal amount')).toHaveFocus()
     await user.type(screen.getByLabelText('Reversal reason'), 'Entered twice')
     await user.type(screen.getByLabelText('Reversal amount'), '50')
     await user.click(screen.getByRole('button', { name: 'Reverse payment' }))
@@ -595,5 +599,75 @@ describe('CustomerDetailPage', () => {
     expect(screen.getByText('No invoices for this customer yet.')).toBeInTheDocument()
     expect(screen.getByText('No payments recorded for this customer yet.')).toBeInTheDocument()
     expect(screen.getByText('No transactions yet.')).toBeInTheDocument()
+  })
+})
+
+describe('CustomerDetailPage reversal dialog', () => {
+  it('Esc closes the reversal dialog without reversing', async () => {
+    const user = userEvent.setup()
+    vi.spyOn(customersApi, 'fetchCustomer').mockResolvedValue(DETAIL)
+    vi.spyOn(customersApi, 'fetchCustomerReport').mockResolvedValue(REPORT)
+    const reverseSpy = vi.spyOn(customersApi, 'reversePayment').mockResolvedValue({ id: 9 })
+    mountPage('detail', { route: '/customers/21' })
+    await screen.findByText('J K Traders')
+    await user.click(screen.getByRole('button', { name: 'Reverse' }))
+    expect(screen.getByRole('dialog')).toBeInTheDocument()
+    await user.keyboard('{Escape}')
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
+    expect(reverseSpy).not.toHaveBeenCalled()
+  })
+})
+
+describe('CustomerDetailPage statement of account', () => {
+  const STATEMENT_REPORT = {
+    ...REPORT,
+    business: { business_name: 'Divya Enterprises', gstin: '27DIVYA1234A1Z5', registered_address: 'Shop 1', phone: '' },
+    statement_from: '2026-04-01',
+    statement_to: '2026-12-16',
+    statement_opening_balance: '0.00',
+    statement_current_balance: '952.00',
+  }
+
+  it('defaults the statement period to the current financial year', async () => {
+    vi.spyOn(customersApi, 'fetchCustomer').mockResolvedValue(DETAIL)
+    const reportSpy = vi.spyOn(customersApi, 'fetchCustomerReport').mockResolvedValue(STATEMENT_REPORT)
+    mountPage('detail', { route: '/customers/21' })
+    await screen.findByText('J K Traders')
+    const { from } = reportSpy.mock.calls.at(-1)[1]
+    expect(from).toMatch(/^\d{4}-04-01$/)
+  })
+
+  it('prints a statement document whose closing balance matches the dues', async () => {
+    const user = userEvent.setup()
+    vi.spyOn(customersApi, 'fetchCustomer').mockResolvedValue(DETAIL)
+    vi.spyOn(customersApi, 'fetchCustomerReport').mockResolvedValue(STATEMENT_REPORT)
+    let printed = null
+    vi.spyOn(window, 'print').mockImplementation(() => { printed = document.querySelector('[data-testid="customer-statement-print"]')?.cloneNode(true) })
+    mountPage('detail', { route: '/customers/21' })
+    await screen.findByText('J K Traders')
+
+    await user.click(screen.getByRole('button', { name: 'Print statement' }))
+    expect(window.print).toHaveBeenCalledTimes(1)
+    expect(printed).not.toBeNull()
+    expect(printed.textContent).toContain('Divya Enterprises')
+    expect(printed.textContent).toContain('Statement of account')
+    expect(printed.querySelector('[data-testid="statement-closing"]').textContent).toBe('952.00 Due')
+    // Unmounted again once printing is done, so Ctrl+P is not hijacked.
+    expect(screen.queryByTestId('customer-statement-print')).not.toBeInTheDocument()
+  })
+
+  it('exports the statement for the selected period', async () => {
+    const user = userEvent.setup()
+    vi.spyOn(customersApi, 'fetchCustomer').mockResolvedValue(DETAIL)
+    vi.spyOn(customersApi, 'fetchCustomerReport').mockResolvedValue(STATEMENT_REPORT)
+    const exportSpy = vi.spyOn(customersApi, 'exportCustomerStatement').mockResolvedValue(undefined)
+    mountPage('detail', { route: '/customers/21' })
+    await screen.findByText('J K Traders')
+    await user.click(screen.getByRole('button', { name: 'Export (Excel)' }))
+    await waitFor(() => expect(exportSpy).toHaveBeenCalledTimes(1))
+    const [customerId, range] = exportSpy.mock.calls[0]
+    expect(String(customerId)).toBe('21')
+    expect(range.from).toMatch(/^\d{4}-04-01$/)
+    expect(range.to).toMatch(/^\d{4}-\d{2}-\d{2}$/)
   })
 })

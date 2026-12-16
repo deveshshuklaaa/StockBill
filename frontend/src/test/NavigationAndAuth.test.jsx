@@ -284,7 +284,7 @@ describe('Authentication and Navigation Improvements', () => {
       ['/inventory/adjustments', 'Adjustments'],
       ['/inventory/opening-stock', 'Opening Stock'],
       ['/purchases', 'Purchases'],
-      ['/reports/sales-gst', 'Sales GST'],
+      ['/reports/gstr1-hsn', 'GSTR-1 HSN'],
       ['/inventory', 'Inventory'],
     ])('highlights exactly one item on %s', (path, label) => {
       renderShell(path)

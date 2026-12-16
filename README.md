@@ -117,7 +117,7 @@ No code change is needed per route; this is a one-time setup on the existing scr
 ### Reports
 - **Daily Sales Report:** Segregated view of cash sales, credit sales, and actual collections for any chosen date.
 - **Sales Summary Report:** Filterable sales analytics by date range, customer, and payment status.
-- **Sales GST Report:** Authoritative 16-column tax filing report with live filtering and Excel (`.xlsx`) export.
+- **GSTR-1 HSN Report:** HSN-wise sales GST summary for GSTR-1 filing, with Excel (`.xlsx`) export.
 - **Item-Wise Invoice Summary:** Modal and exportable summary grouping items across selected invoices with total quantities and MRPs.
 - **Purchase Summary Report:** Supplier purchases, taxable amounts, and input tax breakdown.
 - **Inventory Valuation Report:** Stock quantities, WAC valuation, and inventory value per warehouse.

@@ -24,7 +24,6 @@ const NAV_GROUPS = [
   ] },
   { label: 'Reports', items: [
     { to: '/reports/sales', label: 'Sales', icon: 'chart' },
-    { to: '/reports/sales-gst', label: 'Sales GST', icon: 'receipt' },
     { to: '/reports/gstr1-hsn', label: 'GSTR-1 HSN', icon: 'file' },
     { to: '/reports/products', label: 'Product Sales', icon: 'box' },
     { to: '/reports/purchases', label: 'Purchase Summary', icon: 'download', admin: true },

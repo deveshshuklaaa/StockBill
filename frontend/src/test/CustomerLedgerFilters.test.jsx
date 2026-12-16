@@ -1,6 +1,6 @@
 // Customer ledger: the back control returns to wherever the user came from
 // (falling back to /customers), and the account statement has a from/to
-// filter that defaults to the current month and re-fetches on change.
+// filter that defaults to the current financial year and re-fetches on change.
 
 import { fireEvent, render, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
@@ -8,7 +8,7 @@ import { MemoryRouter, Route, Routes } from 'react-router-dom'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import CustomerDetailPage from '../pages/CustomerDetailPage'
 import * as customersApi from '../api/customers'
-import { startOfMonth, today } from '../components/ReportsShared'
+import { startOfFinancialYear, today } from '../components/ReportsShared'
 
 vi.mock('../context/AuthContext', () => ({
   useAuth: () => ({ user: { id: 1, username: 'tester', role: 'admin' }, token: 'tok', loading: false }),
@@ -91,11 +91,11 @@ describe('Customer ledger back control', () => {
 })
 
 describe('Customer ledger date filter', () => {
-  it('defaults to the current month and shows the brought-forward balance', async () => {
+  it('defaults to the current financial year and shows the brought-forward balance', async () => {
     mount(['/customers/21'], 0)
     await screen.findByRole('heading', { name: 'Test Customer' })
-    await waitFor(() => expect(reportSpy).toHaveBeenCalledWith('21', { from: startOfMonth(), to: today() }))
-    expect(screen.getByLabelText('Statement from date')).toHaveValue(startOfMonth())
+    await waitFor(() => expect(reportSpy).toHaveBeenCalledWith('21', { from: startOfFinancialYear(), to: today() }))
+    expect(screen.getByLabelText('Statement from date')).toHaveValue(startOfFinancialYear())
     expect(screen.getByLabelText('Statement to date')).toHaveValue(today())
     expect(await screen.findByText('Brought forward')).toBeInTheDocument()
     expect(screen.getByText('₹400.00')).toBeInTheDocument()

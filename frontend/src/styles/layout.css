@@ -7,7 +7,7 @@ html.env-banner-on .app-shell, html.env-banner-on .sidebar, html.env-banner-on .
 html.env-banner-on .login-page, html.env-banner-on .login-aside, html.env-banner-on .loading-screen { min-height: calc(100vh - var(--env-banner-h)); }
 
 /* Shell */
-.app-shell { height: 100vh; overflow: hidden; display: grid; grid-template-columns: 256px 1fr; background: var(--color-bg); }
+.app-shell { height: 100vh; overflow: hidden; display: grid; grid-template-columns: 240px 1fr; background: var(--color-bg); }
 .sidebar { background: var(--color-sidebar); color: var(--color-surface-alt); padding: var(--sp-7) var(--sp-5) var(--sp-6); display: flex; flex-direction: column; height: 100vh; overflow: hidden; }
 .sidebar .primary-nav { flex: 1; overflow-y: auto; min-height: 0; }
 .brand-lockup, .login-brand { display: flex; align-items: center; gap: var(--sp-3); }
@@ -63,8 +63,10 @@ html.env-banner-on .login-page, html.env-banner-on .login-aside, html.env-banner
 .brand-home-link:hover { opacity: 0.92; }
 
 /* Main column and page header */
-.main-content { min-width: 0; padding: var(--sp-8) clamp(var(--sp-5), 5vw, 72px); height: 100vh; overflow-y: auto; }
-.page-section { max-width: 1260px; margin: 0 auto; }
+/* Desktop gutters stay comfortable but slim, and the page may grow to
+   --content-max so wide tables (invoices, ledgers) fit at 1280-1440px. */
+.main-content { min-width: 0; padding: var(--sp-8) clamp(var(--sp-5), 2vw, 40px); height: 100vh; overflow-y: auto; }
+.page-section { max-width: var(--content-max); margin: 0 auto; }
 .page-header { display: flex; align-items: flex-start; justify-content: space-between; gap: var(--sp-5); margin-bottom: var(--sp-7); }
 .page-header .eyebrow { color: var(--color-text-muted); margin: 0 0 var(--sp-3); }
 .page-header h1 { font-size: var(--fs-2xl); letter-spacing: -.02em; margin: 0; font-weight: var(--fw-semibold); color: var(--color-text); }
@@ -93,7 +95,7 @@ html.env-banner-on .login-page, html.env-banner-on .login-aside, html.env-banner
 .loading-screen { min-height: 100vh; display: grid; place-items: center; color: var(--color-text-muted); font-size: var(--fs-sm); }
 
 /* Page loading skeleton fallback */
-.page-loading-skeleton { padding: var(--sp-8) 0; display: flex; flex-direction: column; gap: var(--sp-5); max-width: 1260px; margin: 0 auto; }
+.page-loading-skeleton { padding: var(--sp-8) 0; display: flex; flex-direction: column; gap: var(--sp-5); max-width: var(--content-max); margin: 0 auto; }
 .skeleton-bar { background: var(--color-border); border-radius: var(--r-sm); animation: pulse-skeleton 1.5s ease-in-out infinite; }
 .skeleton-title { width: 240px; height: 38px; }
 .skeleton-subtitle { width: 380px; height: 16px; }

@@ -495,3 +495,12 @@ describe('DashboardPage', () => {
     await screen.findByText('You do not have permission to view the dashboard.')
   })
 })
+
+describe('startOfFinancialYear', () => {
+  it('returns 1 April of the current FY, rolling back before April', async () => {
+    const { startOfFinancialYear } = await import('../components/ReportsShared')
+    expect(startOfFinancialYear(new Date(2026, 11, 16))).toBe('2026-04-01')
+    expect(startOfFinancialYear(new Date(2027, 2, 31))).toBe('2026-04-01')
+    expect(startOfFinancialYear(new Date(2027, 3, 1))).toBe('2027-04-01')
+  })
+})

@@ -146,9 +146,6 @@
 .row-actions { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-1) var(--sp-3); }
 .row-actions .btn-link { white-space: nowrap; }
 /* Invoice list: View on one line, the three print copies together on the next. */
-.row-actions .print-group { display: inline-flex; align-items: center; gap: var(--sp-1); flex-wrap: nowrap; white-space: nowrap; color: var(--color-text-muted); }
-.row-actions .print-group .btn-sm { padding-inline: var(--sp-1); }
-.invoice-list-table td:last-child { min-width: 15rem; }
 .btn-link-danger, .btn-link-danger:hover:not(:disabled) { color: var(--status-danger-text); }
 .page-stack { display: grid; gap: var(--sp-4); }
 .form-span-all { grid-column: 1 / -1; }
@@ -225,7 +222,7 @@
 }
 /* Item-wise summary print. Scoped with :has() so it only applies while the
    summary is mounted, and a named page so its A4 portrait size never leaks
-   into other printouts (Sales GST uses its own named landscape page). */
+   into other printouts. */
 .printable-summary { page: item-summary; }
 @page item-summary { size: A4 portrait; margin: 12mm; }
 @media print {

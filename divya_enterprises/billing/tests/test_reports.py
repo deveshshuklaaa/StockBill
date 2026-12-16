@@ -778,6 +778,15 @@ class DashboardReportTests(ReportTestBase):
         low_ids = [row["id"] for row in data["low_stock"]]
         self.assertIn(self.product_a.pk, low_ids)
 
+    def test_dashboard_top_products_carry_the_product_name(self):
+        data = self.client.get(
+            f"/api/reports/dashboard/?from={TODAY}&to={TODAY}"
+        ).data
+        self.assertTrue(data["top_products"], "fixture should sell something today")
+        names = {row["product_id"]: row["product_name"] for row in data["top_products"]}
+        for product_id, name in names.items():
+            self.assertEqual(name, Product.objects.get(pk=product_id).name)
+
 
 class ReportPermissionTests(ReportTestBase):
     """PHASE 18: backend permission policy for reports."""

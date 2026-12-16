@@ -7,13 +7,15 @@ import {
   fetchCustomerMRPPricing,
   saveCustomerMRPPricing,
   deleteCustomerMRPPricing,
+  exportCustomerStatement,
   recordPayment,
   reversePayment,
 } from '../api/customers'
+import CustomerStatementPrintDocument from '../components/CustomerStatementPrintDocument'
 import StatusMessage from '../components/StatusMessage'
-import { startOfMonth, today } from '../components/ReportsShared'
+import { startOfFinancialYear, today } from '../components/ReportsShared'
 import { useToast } from '../components/Toast'
-import { EmptyState, Field, Icon, Spinner, StatusBadge } from '../components/ui'
+import { ConfirmDialog, EmptyState, Field, Icon, Spinner, StatusBadge } from '../components/ui'
 import { useAuth } from '../context/AuthContext'
 import { mapFieldErrors } from '../utils/formErrors'
 import { invoiceLabel } from '../utils/format'
@@ -68,9 +70,12 @@ export default function CustomerDetailPage() {
   const [report, setReport] = useState(null)
   const [error, setError] = useState('')
   const [busy, setBusy] = useState(false)
-  const [statementFrom, setStatementFrom] = useState(startOfMonth())
+  // Statement period defaults to the current financial year (1 April to today).
+  const [statementFrom, setStatementFrom] = useState(() => startOfFinancialYear())
   const [statementTo, setStatementTo] = useState(today())
   const [rangeTouched, setRangeTouched] = useState({ from: false, to: false })
+  const [printingStatement, setPrintingStatement] = useState(false)
+  const [exportingStatement, setExportingStatement] = useState(false)
 
   const [showPaymentForm, setShowPaymentForm] = useState(false)
   const [paymentAmount, setPaymentAmount] = useState('')
@@ -234,6 +239,29 @@ export default function CustomerDetailPage() {
     } finally { setBusy(false) }
   }
 
+  // Mount the statement document, print it, then unmount so a plain Ctrl+P
+  // on this page is not hijacked by the statement layout.
+  useEffect(() => {
+    if (!printingStatement) return undefined
+    const done = () => setPrintingStatement(false)
+    window.addEventListener('afterprint', done)
+    window.print()
+    done()
+    return () => window.removeEventListener('afterprint', done)
+  }, [printingStatement])
+
+  async function exportStatement() {
+    setExportingStatement(true)
+    try {
+      await exportCustomerStatement(id, { from: statementFrom, to: statementTo })
+      toast.success('Statement exported.')
+    } catch (err) {
+      toast.error(apiErrorMessage(err, { action: 'exporting statement' }))
+    } finally {
+      setExportingStatement(false)
+    }
+  }
+
   async function submitReversal() {
     const found = validateForm({ amount: reversalAmount, reason: reversalReason }, REVERSAL_RULES)
     if (Object.keys(found).length > 0) { setReversalErrors(found); return }
@@ -268,6 +296,8 @@ export default function CustomerDetailPage() {
     <header className="detail-toolbar">
       <button type="button" className="btn btn-ghost" onClick={goBack}><Icon name="arrow-left" size={16} /> Back</button>
       <div className="detail-actions">
+        <button type="button" className="btn btn-ghost" onClick={() => setPrintingStatement(true)} disabled={!report || statementRangeInvalid}><Icon name="print" size={16} /> Print statement</button>
+        <button type="button" className="btn btn-secondary" onClick={exportStatement} disabled={exportingStatement || statementRangeInvalid} aria-busy={exportingStatement || undefined}><Icon name="download" size={16} /> {exportingStatement ? 'Exporting...' : 'Export (Excel)'}</button>
         <button type="button" className="btn btn-primary" onClick={() => setShowPaymentForm((v) => !v)} disabled={busy}><Icon name={showPaymentForm ? 'x' : 'plus'} size={16} /> {showPaymentForm ? 'Close payment form' : 'Record payment'}</button>
       </div>
     </header>
@@ -303,22 +333,23 @@ export default function CustomerDetailPage() {
       </div>
     </form>}
 
-    {reversingId && isAdmin && <div className="record-form">
-      <div className="form-heading"><div><p className="eyebrow">Correction</p><h2>Reverse payment #{reversingId}</h2></div></div>
-      <p className="field-help detail-note">The original payment stays in history; the reversal restores what the customer owes and is audited.</p>
-      <div className="form-grid">
-        <Field label="Reversal amount" required error={reversalErrors.amount}>
-          <input type="number" inputMode="decimal" min="0.01" step="0.01" value={reversalAmount} onChange={(e) => setReversalAmount(e.target.value)} aria-label="Reversal amount" placeholder="e.g. 500" />
-        </Field>
-        <Field label="Reason" required error={reversalErrors.reason} className="span-full">
-          <input value={reversalReason} onChange={(e) => setReversalReason(e.target.value)} placeholder="Why is this payment being reversed?" aria-label="Reversal reason" />
-        </Field>
-      </div>
-      <div className="form-actions">
-        <button type="button" className="btn btn-ghost" onClick={() => { setReversingId(null); setReversalAmount(''); setReversalReason(''); setReversalErrors({}) }}>Keep payment</button>
-        <button type="button" className="btn btn-danger" onClick={submitReversal} disabled={busy} aria-busy={busy || undefined}>{busy ? 'Reversing...' : 'Reverse payment'}</button>
-      </div>
-    </div>}
+    {reversingId && isAdmin && <ConfirmDialog
+      title={`Reverse payment #${reversingId}`}
+      body="The original payment stays in history; the reversal restores what the customer owes and is audited."
+      tone="danger"
+      cancelLabel="Keep payment"
+      confirmLabel={busy ? 'Reversing...' : 'Reverse payment'}
+      busy={busy}
+      onCancel={() => { setReversingId(null); setReversalAmount(''); setReversalReason(''); setReversalErrors({}) }}
+      onConfirm={submitReversal}
+    >
+      <Field label="Reversal amount" required error={reversalErrors.amount}>
+        <input type="number" inputMode="decimal" min="0.01" step="0.01" value={reversalAmount} onChange={(e) => setReversalAmount(e.target.value)} aria-label="Reversal amount" placeholder="e.g. 500" />
+      </Field>
+      <Field label="Reason" required error={reversalErrors.reason}>
+        <input value={reversalReason} onChange={(e) => setReversalReason(e.target.value)} placeholder="Why is this payment being reversed?" aria-label="Reversal reason" />
+      </Field>
+    </ConfirmDialog>}
 
     <div className="print-sheet">
       <div className="invoice-detail-head">
@@ -581,5 +612,6 @@ export default function CustomerDetailPage() {
         <strong>{money(outstanding)} outstanding</strong>
       </div>}
     </div>
+    {printingStatement && report && <CustomerStatementPrintDocument customer={customer} report={report} />}
   </section>
 }
