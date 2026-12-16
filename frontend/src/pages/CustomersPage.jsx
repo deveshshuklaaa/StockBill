@@ -3,10 +3,22 @@ import { Link } from 'react-router-dom'
 import api, { apiErrorMessage } from '../api/client'
 import { exportCustomerOutstandingXlsx, exportCustomersXlsx, fetchCustomers } from '../api/customers'
 import StatusMessage from '../components/StatusMessage'
+import { useToast } from '../components/Toast'
+import { EmptyState, Field, Icon, PageHeader, Pagination, Spinner, StatusBadge, useConfirm } from '../components/ui'
 import { useAuth } from '../context/AuthContext'
+import { useDebouncedValue } from '../hooks/useDebouncedValue'
+import { usePagedList } from '../hooks/usePagedList'
+import { mapFieldErrors } from '../utils/formErrors'
+import {
+  contactPhone, gstin as gstinRule, gstinMatchesState, keepSaved, maxDecimals, nonNegativeNumber,
+  pincode as pincodeRule, required, stateCode as stateCodeRule, validateForm,
+} from '../utils/validators'
 
-function rows(data) { return Array.isArray(data) ? data : data?.results || [] }
+const PAGE_SIZE = 25
+
 function money(value) { return `₹${Number(value || 0).toLocaleString('en-IN', { minimumFractionDigits: 2 })}` }
+
+const wholeNumber = (value) => (value === '' || value == null || /^\d+$/.test(String(value).trim()) ? null : 'Enter a whole number of days')
 
 const emptyCustomer = {
   name: '', contact_info: '', customer_type: 'B2C',
@@ -16,29 +28,58 @@ const emptyCustomer = {
   credit_limit: '0', credit_days: '0', is_regular: false,
 }
 
+// Values already saved on the customer pass unchanged, so legacy records
+// (landline numbers, older GSTINs) stay editable; new or changed values are
+// checked in full.
+function customerRules(saved = {}) {
+  const sameGstinAndState = (values) => String(values.gstin || '').toUpperCase() === String(saved.gstin || '').toUpperCase()
+    && String(values.state_code || '') === String(saved.state_code || '')
+  return {
+    name: [required],
+    contact_info: [keepSaved(saved.contact_info, contactPhone)],
+    gstin: [keepSaved(saved.gstin, gstinRule)],
+    state_code: [keepSaved(saved.state_code, stateCodeRule), (value, values) => (saved.gstin && sameGstinAndState(values) ? null : gstinMatchesState(values.gstin, value))],
+    pincode: [keepSaved(saved.pincode, pincodeRule)],
+    credit_limit: [nonNegativeNumber, maxDecimals(2)],
+    credit_days: [nonNegativeNumber, wholeNumber],
+  }
+}
+// Order the form fields appear in: the first invalid one receives focus.
+const FIELD_ORDER = ['name', 'contact_info', 'gstin', 'state_code', 'pincode', 'credit_limit', 'credit_days']
+
 export default function CustomersPage() {
   const { user } = useAuth()
+  const toast = useToast()
+  const confirm = useConfirm()
   const isAdmin = user?.role === 'admin'
-  const [customers, setCustomers] = useState([])
   const [searchInput, setSearchInput] = useState('')
-  const [search, setSearch] = useState('')
   const [activeFilter, setActiveFilter] = useState('')
-  const [page, setPage] = useState(1)
-  const [total, setTotal] = useState(0)
-  const [hasNext, setHasNext] = useState(false)
-  const [hasPrevious, setHasPrevious] = useState(false)
-  const [busy, setBusy] = useState(true)
-  const [error, setError] = useState('')
+  const search = useDebouncedValue(searchInput.trim(), 300)
+  const [actionError, setActionError] = useState('')
   const [exporting, setExporting] = useState('')
-  const latestLoad = useRef(0)
+  const setPageRef = useRef(null)
+
+  // Friendly error text; a page past the end (after an archive or filter
+  // change shrinks the list) falls back to page 1.
+  const load = ({ page, ...filters }) => fetchCustomers({ page, ...filters }).catch((err) => {
+    if (err?.response?.status === 404 && page > 1) {
+      setPageRef.current?.(1)
+      return fetchCustomers({ page: 1, ...filters })
+    }
+    throw new Error(apiErrorMessage(err))
+  })
+  const { rows: customers, count: total, page, setPage, loading: busy, error: loadError, reload } = usePagedList(load, { search, isActive: activeFilter })
+  useEffect(() => { setPageRef.current = setPage })
 
   const [form, setForm] = useState(emptyCustomer)
+  const [errors, setErrors] = useState({})
   const [sameAsBilling, setSameAsBilling] = useState(true)
   const [editing, setEditing] = useState(null)
   const [showForm, setShowForm] = useState(false)
   const [saving, setSaving] = useState(false)
   const formContainerRef = useRef(null)
   const firstInputRef = useRef(null)
+  const savedRef = useRef({})
 
   useEffect(() => {
     if (showForm) {
@@ -48,42 +89,6 @@ export default function CustomersPage() {
     }
   }, [showForm])
 
-  useEffect(() => {
-    const timer = setTimeout(() => { setSearch(searchInput.trim()); setPage(1) }, 300)
-    return () => clearTimeout(timer)
-  }, [searchInput])
-
-  useEffect(() => {
-    const requestId = ++latestLoad.current
-    setBusy(true); setError('')
-    fetchCustomers({ page, search, isActive: activeFilter })
-      .then((data) => {
-        if (requestId !== latestLoad.current) return
-        setCustomers(rows(data))
-        setTotal(Number(data.count ?? 0))
-        setHasNext(Boolean(data.next))
-        setHasPrevious(Boolean(data.previous))
-      })
-      .catch((err) => {
-        if (requestId !== latestLoad.current) return
-        if (err?.response?.status === 404 && page > 1) { setPage(1); return }
-        setError(apiErrorMessage(err))
-      })
-      .finally(() => { if (requestId === latestLoad.current) setBusy(false) })
-  }, [page, search, activeFilter])
-
-  async function reload() {
-    try {
-      const data = await fetchCustomers({ page, search, isActive: activeFilter })
-      setCustomers(rows(data))
-      setTotal(Number(data.count ?? 0))
-      setHasNext(Boolean(data.next))
-      setHasPrevious(Boolean(data.previous))
-    } catch (err) {
-      setError(apiErrorMessage(err))
-    }
-  }
-
   function beginCreate() {
     if (showForm && editing === null) {
       formContainerRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' })
@@ -92,7 +97,9 @@ export default function CustomersPage() {
       return
     }
     setEditing(null)
+    savedRef.current = {}
     setForm(emptyCustomer)
+    setErrors({})
     setSameAsBilling(true)
     setShowForm(true)
   }
@@ -100,12 +107,16 @@ export default function CustomersPage() {
   function cancelForm() {
     setShowForm(false)
     setEditing(null)
+    savedRef.current = {}
     setForm(emptyCustomer)
+    setErrors({})
     setSameAsBilling(true)
   }
 
   function beginEdit(customer) {
+    savedRef.current = customer
     setEditing(customer.id)
+    setErrors({})
     setForm({
       name: customer.name || '', contact_info: customer.contact_info || '',
       customer_type: customer.customer_type || 'B2C',
@@ -122,7 +133,17 @@ export default function CustomersPage() {
 
   function change(event) {
     const { name, value, type, checked } = event.target
-    setForm((current) => ({ ...current, [name]: type === 'checkbox' ? checked : value }))
+    const next = type === 'checkbox' ? checked : (name === 'gstin' ? value.toUpperCase() : value)
+    setForm((current) => ({ ...current, [name]: next }))
+    // An edited field stops showing its old error straight away.
+    if (errors[name]) setErrors((current) => ({ ...current, [name]: undefined }))
+  }
+
+  function blurValidate(event) {
+    const { name } = event.target
+    const rules = customerRules(savedRef.current)
+    if (!rules[name]) return
+    setErrors((current) => ({ ...current, [name]: validateForm(form, { [name]: rules[name] })[name] }))
   }
 
   function changeBillingAddress(event) {
@@ -135,7 +156,18 @@ export default function CustomersPage() {
   }
 
   async function save(event) {
-    event.preventDefault(); setSaving(true); setError('')
+    event.preventDefault()
+    setActionError('')
+    const found = validateForm(form, customerRules(savedRef.current))
+    if (Object.keys(found).length > 0) {
+      setErrors(found)
+      toast.error('Please correct the highlighted fields.')
+      const first = FIELD_ORDER.find((name) => found[name])
+      formContainerRef.current?.querySelector(`[name="${first}"]`)?.focus()
+      return
+    }
+    setErrors({})
+    setSaving(true)
     const payload = {
       ...form,
       credit_limit: Number(form.credit_limit || 0),
@@ -145,136 +177,200 @@ export default function CustomersPage() {
     try {
       if (editing) await api.patch(`/customers/${editing}/`, payload)
       else await api.post('/customers/', payload)
+      toast.success(editing ? `${form.name} updated.` : `${form.name} added.`)
       cancelForm()
-      await reload()
-    } catch (err) { setError(apiErrorMessage(err)) }
-    finally { setSaving(false) }
+      reload()
+    } catch (err) {
+      const { fieldErrors, nonFieldError } = mapFieldErrors(err)
+      setErrors(fieldErrors)
+      if (Object.keys(fieldErrors).length > 0) toast.error('Please correct the highlighted fields.')
+      else {
+        const message = nonFieldError || apiErrorMessage(err)
+        setActionError(message)
+        toast.error(message)
+      }
+    } finally { setSaving(false) }
   }
 
   async function archive(customer) {
-    if (!window.confirm(`Archive ${customer.name}? Their history is preserved.`)) return
-    try { await api.delete(`/customers/${customer.id}/`); await reload() }
-    catch (err) { setError(apiErrorMessage(err)) }
+    const ok = await confirm({
+      title: `Archive ${customer.name}?`,
+      body: 'Their history is preserved. You can reactivate them later.',
+      tone: 'danger',
+      confirmLabel: 'Archive',
+    })
+    if (!ok) return
+    setActionError('')
+    try {
+      await api.delete(`/customers/${customer.id}/`)
+      toast.success(`${customer.name} archived.`)
+      reload()
+    } catch (err) {
+      const message = apiErrorMessage(err)
+      setActionError(message)
+      toast.error(message)
+    }
   }
 
   async function reactivate(customer) {
-    try { await api.patch(`/customers/${customer.id}/`, { is_active: true }); await reload() }
-    catch (err) { setError(apiErrorMessage(err)) }
+    setActionError('')
+    try {
+      await api.patch(`/customers/${customer.id}/`, { is_active: true })
+      toast.success(`${customer.name} reactivated.`)
+      reload()
+    } catch (err) {
+      const message = apiErrorMessage(err)
+      setActionError(message)
+      toast.error(message)
+    }
   }
 
-  const totalPages = Math.max(1, Math.ceil(total / 25))
   const filtersActive = search || activeFilter
 
   async function handleExport(kind) {
-    setExporting(kind); setError('')
+    setExporting(kind); setActionError('')
     try {
       // Exports follow the filters currently applied to the list.
       const filters = { search, isActive: activeFilter }
       await (kind === 'outstanding' ? exportCustomerOutstandingXlsx(filters) : exportCustomersXlsx(filters))
+      toast.success(kind === 'outstanding' ? 'Outstanding amounts exported to Excel.' : 'Customer details exported to Excel.')
     } catch (err) {
-      setError(apiErrorMessage(err))
+      toast.error(apiErrorMessage(err))
     } finally {
       setExporting('')
     }
   }
 
   return <section className="page-section">
-    <header className="page-header">
-      <div><p className="eyebrow">Relationships / ledger</p><h1>Customers</h1><p className="page-subtitle">Accounts, tax identity, credit terms, and authoritative outstanding balances.</p></div>
-      {isAdmin && <div style={{ display: 'flex', gap: '8px', alignItems: 'center', flexWrap: 'wrap' }}>
-        <button type="button" className="action-button outline" onClick={() => handleExport('details')} disabled={Boolean(exporting)} aria-label="Export customer details to Excel">
-          {exporting === 'details' ? 'Exporting...' : 'Export Excel'}
+    <PageHeader
+      eyebrow="Relationships / ledger"
+      title="Customers"
+      subtitle="Accounts, tax identity, credit terms, and authoritative outstanding balances."
+      actions={isAdmin && <>
+        <button type="button" className="btn btn-secondary" onClick={() => handleExport('details')} disabled={Boolean(exporting)} aria-busy={exporting === 'details' || undefined} aria-label="Export customer details to Excel">
+          <Icon name="download" size={16} /> {exporting === 'details' ? 'Exporting...' : 'Export Excel'}
         </button>
-        <button type="button" className="action-button outline" onClick={() => handleExport('outstanding')} disabled={Boolean(exporting)} aria-label="Export outstanding amounts to Excel">
-          {exporting === 'outstanding' ? 'Exporting...' : 'Export outstanding'}
+        <button type="button" className="btn btn-secondary" onClick={() => handleExport('outstanding')} disabled={Boolean(exporting)} aria-busy={exporting === 'outstanding' || undefined} aria-label="Export outstanding amounts to Excel">
+          <Icon name="download" size={16} /> {exporting === 'outstanding' ? 'Exporting...' : 'Export outstanding'}
         </button>
-        <button className="primary-button" onClick={beginCreate}>Add customer</button>
-      </div>}
-    </header>
-    <StatusMessage>{error}</StatusMessage>
+        <button type="button" className="btn btn-primary" onClick={beginCreate}><Icon name="plus" size={16} /> Add customer</button>
+      </>}
+    />
+    <StatusMessage>{loadError || actionError}</StatusMessage>
 
     {showForm && isAdmin && (
       <div ref={formContainerRef} className="customer-form-container">
-        <form className="record-form" onSubmit={save}>
-          <div className="form-heading"><div><p className="eyebrow">{editing ? 'Edit record' : 'New record'}</p><h2>{editing ? 'Update customer' : 'Add customer'}</h2></div><button type="button" className="quiet-button" onClick={cancelForm}>Close</button></div>
+        <form className="record-form" onSubmit={save} noValidate>
+          <div className="form-heading"><div><p className="eyebrow">{editing ? 'Edit record' : 'New record'}</p><h2>{editing ? 'Update customer' : 'Add customer'}</h2></div><button type="button" className="btn btn-ghost btn-sm" onClick={cancelForm}><Icon name="x" size={14} /> Close</button></div>
+          <p className="form-note"><span className="field-required" aria-hidden="true">*</span> Required fields</p>
 
           <p className="eyebrow">Basic</p>
           <div className="form-grid">
-            <label>Customer name<input ref={firstInputRef} name="name" value={form.name} onChange={change} required aria-required="true" /></label>
-        <label>Phone<input name="contact_info" value={form.contact_info} onChange={change} /></label>
-        <label>Customer type<select name="customer_type" value={form.customer_type} onChange={change}><option value="B2C">B2C</option><option value="B2B">B2B</option></select></label>
-        <label className="checkbox-label"><input type="checkbox" name="is_regular" checked={form.is_regular} onChange={change} /> Regular customer account</label>
-      </div>
+            <Field label="Customer name" required error={errors.name}>
+              <input ref={firstInputRef} name="name" value={form.name} onChange={change} onBlur={blurValidate} placeholder="Sharma General Store" autoComplete="off" />
+            </Field>
+            <Field label="Phone" error={errors.contact_info} hint="10-digit mobile number">
+              <input name="contact_info" type="tel" inputMode="tel" value={form.contact_info} onChange={change} onBlur={blurValidate} placeholder="9876543210" autoComplete="off" />
+            </Field>
+            <Field label="Customer type">
+              <select name="customer_type" value={form.customer_type} onChange={change}><option value="B2C">B2C</option><option value="B2B">B2B</option></select>
+            </Field>
+            <label className="check-row check-field"><input type="checkbox" name="is_regular" checked={form.is_regular} onChange={change} /> Regular customer account</label>
+          </div>
 
-      <p className="eyebrow">GST</p>
-      <div className="form-grid">
-        <label>GST registration<select name="gst_registration_type" value={form.gst_registration_type} onChange={change}><option value="unregistered">Unregistered</option><option value="registered">Registered</option></select></label>
-        <label>GSTIN<input name="gstin" value={form.gstin} onChange={change} placeholder="15-character GSTIN" /></label>
-        <label>State<input name="state" value={form.state} onChange={change} /></label>
-        <label>State code<input name="state_code" value={form.state_code} onChange={change} placeholder="e.g. 29" /></label>
-      </div>
+          <p className="eyebrow">GST</p>
+          <div className="form-grid">
+            <Field label="GST registration">
+              <select name="gst_registration_type" value={form.gst_registration_type} onChange={change}><option value="unregistered">Unregistered</option><option value="registered">Registered</option></select>
+            </Field>
+            <Field label="GSTIN" error={errors.gstin} hint="15 characters">
+              <input name="gstin" value={form.gstin} onChange={change} onBlur={blurValidate} placeholder="27AAPFU0939F1ZV" maxLength={15} autoCapitalize="characters" spellCheck={false} />
+            </Field>
+            <Field label="State">
+              <input name="state" value={form.state} onChange={change} placeholder="Maharashtra" />
+            </Field>
+            <Field label="State code" error={errors.state_code} hint="2-digit GST code">
+              <input name="state_code" value={form.state_code} onChange={change} onBlur={blurValidate} placeholder="27" inputMode="numeric" maxLength={2} />
+            </Field>
+          </div>
 
-      <p className="eyebrow">Billing address</p>
-      <div className="form-grid">
-        <label className="full-width">Address<textarea name="billing_address" value={form.billing_address} onChange={changeBillingAddress} rows={2} /></label>
-        <label>Pincode<input name="pincode" value={form.pincode} onChange={change} /></label>
-      </div>
+          <p className="eyebrow">Billing address</p>
+          <div className="form-grid">
+            <Field label="Address" className="span-full">
+              <textarea name="billing_address" value={form.billing_address} onChange={changeBillingAddress} rows={2} placeholder="Shop 12, Market Road, Pune" />
+            </Field>
+            <Field label="Pincode" error={errors.pincode}>
+              <input name="pincode" value={form.pincode} onChange={change} onBlur={blurValidate} placeholder="411001" inputMode="numeric" maxLength={6} />
+            </Field>
+          </div>
 
-      <p className="eyebrow">Shipping address</p>
-      <div className="form-grid">
-        <label className="checkbox-label full-width"><input type="checkbox" checked={sameAsBilling} onChange={(e) => {
-          const nowSame = e.target.checked
-          setSameAsBilling(nowSame)
-          if (nowSame) setForm((current) => ({ ...current, shipping_address: current.billing_address }))
-        }} /> Shipping address same as billing</label>
-        {!sameAsBilling && <label className="full-width">Shipping address<textarea name="shipping_address" value={form.shipping_address} onChange={change} rows={2} /></label>}
-      </div>
+          <p className="eyebrow">Shipping address</p>
+          <div className="form-grid">
+            <label className="check-row span-full"><input type="checkbox" checked={sameAsBilling} onChange={(e) => {
+              const nowSame = e.target.checked
+              setSameAsBilling(nowSame)
+              if (nowSame) setForm((current) => ({ ...current, shipping_address: current.billing_address }))
+            }} /> Shipping address same as billing</label>
+            {!sameAsBilling && <Field label="Shipping address" className="span-full">
+              <textarea name="shipping_address" value={form.shipping_address} onChange={change} rows={2} placeholder="Godown 4, Industrial Area, Pune" />
+            </Field>}
+          </div>
 
-      <p className="eyebrow">Credit</p>
-      <div className="form-grid">
-        <label>Credit limit<input name="credit_limit" type="number" min="0" step="0.01" value={form.credit_limit} onChange={change} /></label>
-        <label>Credit days<input name="credit_days" type="number" min="0" step="1" value={form.credit_days} onChange={change} /></label>
-      </div>
+          <p className="eyebrow">Credit</p>
+          <div className="form-grid">
+            <Field label="Credit limit" error={errors.credit_limit} hint="Amount in rupees; 0 means no limit">
+              <input name="credit_limit" type="number" inputMode="decimal" min="0" step="0.01" value={form.credit_limit} onChange={change} onBlur={blurValidate} placeholder="50000" />
+            </Field>
+            <Field label="Credit days" error={errors.credit_days} hint="Days allowed to pay">
+              <input name="credit_days" type="number" inputMode="numeric" min="0" step="1" value={form.credit_days} onChange={change} onBlur={blurValidate} placeholder="30" />
+            </Field>
+          </div>
 
-      <div className="form-actions">
-        <button type="button" className="quiet-button" onClick={cancelForm}>Cancel</button>
-        <button className="primary-button" disabled={saving}>{saving ? 'Saving...' : (editing ? 'Update customer' : 'Save customer')}</button>
-      </div>
-    </form>
-  </div>)}
+          <div className="form-actions">
+            <button type="button" className="btn btn-ghost" onClick={cancelForm}>Cancel</button>
+            <button type="submit" className="btn btn-primary" disabled={saving} aria-busy={saving || undefined}><Icon name="save" size={16} /> {saving ? 'Saving...' : (editing ? 'Update customer' : 'Save customer')}</button>
+          </div>
+        </form>
+      </div>)}
 
     <div className="table-frame">
       <div className="table-meta">
-        <span>{busy ? 'Loading customers...' : `${total} customer${total === 1 ? '' : 's'}`}</span>
-        <div className="filter-row">
-          <label className="filter-field">Search<input value={searchInput} onChange={(e) => setSearchInput(e.target.value)} placeholder="Name, phone, GSTIN" aria-label="Search customers" /></label>
-          <label className="filter-field">Status<select value={activeFilter} onChange={(e) => { setActiveFilter(e.target.value); setPage(1) }} aria-label="Filter by status"><option value="">All</option><option value="true">Active</option><option value="false">Archived</option></select></label>
-        </div>
+        {busy ? <Spinner size={14} label="Loading customers..." /> : <span>{`${total} customer${total === 1 ? '' : 's'}`}</span>}
       </div>
-      {busy ? <div className="empty-state">Loading customers...</div> : customers.length === 0 ? <div className="empty-state">{filtersActive ? 'No customers match your filters.' : 'No customers yet.'}</div> : <div className="table-scroll"><table>
-        <thead><tr><th>Customer</th><th>Phone</th><th>GSTIN</th><th>State</th><th>Credit limit</th><th>Outstanding</th><th>Status</th><th aria-label="Actions" /></tr></thead>
+      <div className="party-filters" role="search" aria-label="Customer filters">
+        <Field label="Search" className="party-filters-search">
+          <input type="search" value={searchInput} onChange={(e) => setSearchInput(e.target.value)} placeholder="Name, phone, GSTIN" aria-label="Search customers" />
+        </Field>
+        <Field label="Status">
+          <select value={activeFilter} onChange={(e) => setActiveFilter(e.target.value)} aria-label="Filter by status"><option value="">All</option><option value="true">Active</option><option value="false">Archived</option></select>
+        </Field>
+      </div>
+      {busy ? null : customers.length === 0 ? (
+        <EmptyState
+          icon="users"
+          title={filtersActive ? 'No customers match your filters.' : 'No customers yet.'}
+          body={filtersActive ? 'Try a different search or status.' : (isAdmin ? 'Use Add customer to create the first account.' : undefined)}
+        />
+      ) : <div className="table-scroll"><table>
+        <thead><tr><th>Customer</th><th>Phone</th><th>GSTIN</th><th>State</th><th className="num">Credit limit</th><th className="num">Outstanding</th><th>Status</th><th aria-label="Actions" /></tr></thead>
         <tbody>{customers.map((customer) => <tr key={customer.id} className={customer.is_active ? '' : 'archived-row'}>
-          <td><strong><Link className="text-button" to={`/customers/${customer.id}`}>{customer.name}</Link></strong><small>{customer.customer_type}{customer.is_regular ? ' · regular' : ''}</small></td>
-          <td>{customer.contact_info || '-'}</td>
-          <td>{customer.gstin || '-'}</td>
+          <td><strong><Link className="btn btn-link" to={`/customers/${customer.id}`}>{customer.name}</Link></strong><small>{customer.customer_type}{customer.is_regular ? ' · regular' : ''}</small></td>
+          <td className="cell-nowrap">{customer.contact_info || '-'}</td>
+          <td className="cell-mono">{customer.gstin || '-'}</td>
           <td>{customer.state || customer.state_code || '-'}</td>
-          <td className="stock-value">{Number(customer.credit_limit) > 0 ? money(customer.credit_limit) : '—'}</td>
-          <td><strong className={Number(customer.outstanding_balance) > 0 ? 'balance due' : 'stock-value'}>{money(customer.outstanding_balance)}</strong></td>
-          <td>{customer.is_active ? 'Active' : 'Archived'}</td>
-          <td><div className="row-actions">
-            <Link className="text-button" to={`/customers/${customer.id}`}>View</Link>
-            {isAdmin && <button className="text-button" onClick={() => beginEdit(customer)}>Edit</button>}
+          <td className="num stock-value">{Number(customer.credit_limit) > 0 ? money(customer.credit_limit) : '—'}</td>
+          <td className="num"><strong className={Number(customer.outstanding_balance) > 0 ? 'balance due' : 'stock-value'}>{money(customer.outstanding_balance)}</strong></td>
+          <td><StatusBadge status={customer.is_active ? 'ACTIVE' : 'ARCHIVED'} /></td>
+          <td><div className="table-actions">
+            <Link className="btn btn-ghost btn-sm" to={`/customers/${customer.id}`}><Icon name="eye" size={14} /> View</Link>
+            {isAdmin && <button type="button" className="btn btn-ghost btn-sm" onClick={() => beginEdit(customer)}><Icon name="edit" size={14} /> Edit</button>}
             {isAdmin && (customer.is_active
-              ? <button className="text-button danger" onClick={() => archive(customer)}>Archive</button>
-              : <button className="text-button" onClick={() => reactivate(customer)}>Reactivate</button>)}
+              ? <button type="button" className="btn btn-ghost btn-sm is-danger" onClick={() => archive(customer)}><Icon name="trash" size={14} /> Archive</button>
+              : <button type="button" className="btn btn-ghost btn-sm" onClick={() => reactivate(customer)}><Icon name="refresh" size={14} /> Reactivate</button>)}
           </div></td>
         </tr>)}</tbody>
       </table></div>}
-      <div className="table-meta pager" role="navigation" aria-label="Customer pagination">
-        <button className="pager-button" onClick={() => setPage((c) => Math.max(1, c - 1))} disabled={!hasPrevious || busy}>← Previous</button>
-        <span>Page {page} of {totalPages}{total > 0 ? ` · ${total} customers` : ''}</span>
-        <button className="pager-button" onClick={() => setPage((c) => c + 1)} disabled={!hasNext || busy}>Next →</button>
-      </div>
+      <Pagination page={page} count={total} pageSize={PAGE_SIZE} onPageChange={setPage} />
     </div>
   </section>
 }

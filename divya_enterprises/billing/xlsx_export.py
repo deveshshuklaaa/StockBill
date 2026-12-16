@@ -69,6 +69,40 @@ def _number(value, kind):
     return int(value)
 
 
+MARK_SIZE_PX = 40
+
+
+def add_brand_mark(ws):
+    """Float the StockBill mark one column right of the used header area (row 1). Never edits cells."""
+    from openpyxl.drawing.image import Image as XlImage
+    from openpyxl.utils import get_column_letter
+
+    from .branding import stockbill_mark_png
+
+    png = stockbill_mark_png()
+    if not png:
+        return False
+    image = XlImage(io.BytesIO(png))
+    image.width = image.height = MARK_SIZE_PX
+    ws.add_image(image, f"{get_column_letter(max(ws.max_column, 1) + 1)}1")
+    return True
+
+
+def brand_workbook_bytes(xlsx_bytes):
+    """Return the workbook with the mark on its first sheet; unchanged input if unavailable."""
+    import openpyxl
+
+    from .branding import stockbill_mark_png
+
+    if not stockbill_mark_png():
+        return xlsx_bytes
+    workbook = openpyxl.load_workbook(io.BytesIO(xlsx_bytes))
+    add_brand_mark(workbook.worksheets[0])
+    out = io.BytesIO()
+    workbook.save(out)
+    return out.getvalue()
+
+
 def export_filename(name):
     return f"stockbill-{name}-{timezone.localtime().strftime('%Y%m%d-%H%M')}.xlsx"
 
@@ -122,6 +156,8 @@ def xlsx_response(*, title, columns, rows, filename, subtitle=""):
     last_column = get_column_letter(len(columns))
     sheet.freeze_panes = sheet.cell(row=HEADER_ROW + 1, column=1)
     sheet.auto_filter.ref = f"A{HEADER_ROW}:{last_column}{max(row_number, HEADER_ROW)}"
+
+    add_brand_mark(sheet)
 
     buffer = io.BytesIO()
     workbook.save(buffer)

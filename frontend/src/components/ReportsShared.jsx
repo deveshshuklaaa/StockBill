@@ -1,5 +1,7 @@
 import { useEffect, useState } from 'react'
 import { Link } from 'react-router-dom'
+import { dateRangeErrors } from '../utils/validators'
+import { EmptyState, Field, Icon, Spinner } from './ui'
 
 // Shared date-range + report navigation for all report pages.
 // Date semantics: backend invoice_date/purchase invoice_date, inclusive
@@ -26,13 +28,49 @@ export function startOfMonth() {
   return localDateString(new Date(d.getFullYear(), d.getMonth(), 1))
 }
 
+// Date-range problems, keyed by field. From must be on or before To and
+// neither may be in the future (reports only cover days that have happened).
+// From / To date inputs with validation on blur. `showErrors` forces the
+// messages visible (set after a failed Apply).
+export function DateRangeFields({ from, to, onFrom, onTo, fromLabel = 'From', toLabel = 'To', showErrors = false }) {
+  const [touched, setTouched] = useState({ from: false, to: false })
+  const errors = dateRangeErrors(from, to)
+  const visible = (key) => ((touched[key] || showErrors) ? errors[key] : undefined)
+  const markTouched = (key) => setTouched((current) => ({ ...current, [key]: true }))
+  return <>
+    <Field label={fromLabel} required error={visible('from')} className="report-field">
+      <input type="date" value={from} max={to && to < today() ? to : today()} onChange={(e) => onFrom(e.target.value)} onBlur={() => markTouched('from')} />
+    </Field>
+    <Field label={toLabel} required error={visible('to')} className="report-field">
+      <input type="date" value={to} min={from || undefined} max={today()} onChange={(e) => onTo(e.target.value)} onBlur={() => markTouched('to')} />
+    </Field>
+  </>
+}
+
+// Filter bar shared by every report: date range, report-specific selects
+// (children), and an Apply button that refuses an invalid range.
 export default function ReportFilters({ from, to, onFrom, onTo, onApply, fromLabel = 'From', toLabel = 'To', children }) {
-  return <div className="filter-row report-filters">
-    <label className="filter-field">{fromLabel}<input type="date" value={from} onChange={(e) => onFrom(e.target.value)} aria-label="Report from date" /></label>
-    <label className="filter-field">{toLabel}<input type="date" value={to} onChange={(e) => onTo(e.target.value)} aria-label="Report to date" /></label>
+  const [showErrors, setShowErrors] = useState(false)
+
+  function submit(event) {
+    event.preventDefault()
+    if (Object.keys(dateRangeErrors(from, to)).length > 0) { setShowErrors(true); return }
+    setShowErrors(false)
+    onApply()
+  }
+
+  return <form className="report-filters" onSubmit={submit} noValidate aria-label="Report filters">
+    <DateRangeFields from={from} to={to} onFrom={onFrom} onTo={onTo} fromLabel={fromLabel} toLabel={toLabel} showErrors={showErrors} />
     {children}
-    <button type="button" className="report-apply-button" onClick={onApply}>Apply</button>
-  </div>
+    <div className="report-actions">
+      <button type="submit" className="btn btn-primary"><Icon name="filter" size={16} /> Apply</button>
+    </div>
+  </form>
+}
+
+// Label + control wrapper for a report-specific filter (select or input).
+export function FilterSelect({ label, children }) {
+  return <Field label={label} className="report-field">{children}</Field>
 }
 
 export function useReportRange({ initialFrom, initialTo } = {}) {
@@ -51,16 +89,30 @@ export function useReportRange({ initialFrom, initialTo } = {}) {
   return { fromInput, toInput, setFromInput, setToInput, range, apply, loading }
 }
 
-export function MetricCard({ label, value, hint, to, onClick }) {
+// tone="danger" is the red "cancelled" card.
+export function MetricCard({ label, value, hint, to, onClick, tone }) {
   const body = <><div className="metric-label">{label}</div><div className="metric-value">{value}</div>{hint && <div className="metric-hint">{hint}</div>}</>
-  if (to) return <Link className="metric-card linked" to={to} onClick={onClick}>{body}</Link>
-  return <div className="metric-card">{body}</div>
+  const toneClass = tone === 'danger' ? ' cancelled-metric' : ''
+  if (to) return <Link className={`metric-card linked${toneClass}`} to={to} onClick={onClick}>{body}</Link>
+  return <div className={`metric-card${toneClass}`}>{body}</div>
 }
 
-export function ReportTable({ columns, rows, rowKey, renderRow, emptyMessage }) {
-  if (!rows.length) return <div className="empty-state">{emptyMessage}</div>
+// Header + count line above a report's results. While the report is being
+// generated the count line is replaced by the spinner.
+export function ReportSummary({ busy, children }) {
+  return <div className="table-meta report-table-meta">
+    {busy ? <Spinner size={14} label="Calculating..." /> : <span>{children}</span>}
+  </div>
+}
+
+export function ReportEmpty({ children }) {
+  return <EmptyState icon="chart" title={children} />
+}
+
+export function ReportTable({ columns, rows, renderRow, emptyMessage }) {
+  if (!rows.length) return <ReportEmpty>{emptyMessage}</ReportEmpty>
   return <div className="table-scroll"><table>
-    <thead><tr>{columns.map((c) => <th key={c.key} style={c.alignRight ? { textAlign: 'right' } : undefined}>{c.label}</th>)}</tr></thead>
+    <thead><tr>{columns.map((c) => <th key={c.key} className={c.alignRight ? 'num' : undefined}>{c.label}</th>)}</tr></thead>
     <tbody>{rows.map((row) => renderRow(row))}</tbody>
   </table></div>
 }

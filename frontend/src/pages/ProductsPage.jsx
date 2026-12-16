@@ -3,18 +3,28 @@ import { useNavigate } from 'react-router-dom'
 import api, { apiErrorMessage } from '../api/client'
 import StatusMessage from '../components/StatusMessage'
 import ProductForm, {
-  attributeErrorText,
   buildProductPayload,
   emptyProductForm,
   loadCategorySchema,
-  mapFieldErrors,
-  validateUnitsPerMasterBox,
 } from '../components/ProductForm'
+import { EmptyState, Icon, PageHeader, Pagination, Spinner, StatusBadge } from '../components/ui'
+import { useToast } from '../components/Toast'
 import { useAuth } from '../context/AuthContext'
+import { useConfirm } from '../hooks/useConfirm'
+import { useDebouncedValue } from '../hooks/useDebouncedValue'
 import { formatNetWeight, formatStockWithBoxes } from '../utils/format'
+import { focusFirstInvalid } from '../utils/formErrors'
 
 function rows(data) { return Array.isArray(data) ? data : data?.results || [] }
 function money(value) { return `₹${Number(value || 0).toLocaleString('en-IN', { minimumFractionDigits: 2 })}` }
+
+// LOW_STOCK when on hand is at or below the threshold, OUT_OF_STOCK when nothing is left.
+function stockStatus(product) {
+  const onHand = Number(product.current_stock)
+  if (!Number.isFinite(onHand)) return null
+  if (onHand <= 0) return 'OUT_OF_STOCK'
+  return onHand <= Number(product.low_stock_threshold) ? 'LOW_STOCK' : null
+}
 
 function formatAttributes(product) {
   const attributes = product?.attributes || {}
@@ -28,6 +38,8 @@ function formatAttributes(product) {
 
 export default function ProductsPage() {
   const { user } = useAuth()
+  const toast = useToast()
+  const confirm = useConfirm()
   const navigate = useNavigate()
   const isAdmin = user?.role === 'admin'
   const [products, setProducts] = useState([])
@@ -39,13 +51,12 @@ export default function ProductsPage() {
   const [showForm, setShowForm] = useState(false)
   const [fieldErrors, setFieldErrors] = useState({})
   const [searchInput, setSearchInput] = useState('')
-  const [search, setSearch] = useState('')
+  const search = useDebouncedValue(searchInput.trim(), 300)
+  const [prevSearch, setPrevSearch] = useState(search)
   const [categoryFilter, setCategoryFilter] = useState('')
   const [statusFilter, setStatusFilter] = useState('active')
   const [page, setPage] = useState(1)
   const [total, setTotal] = useState(0)
-  const [hasNext, setHasNext] = useState(false)
-  const [hasPrevious, setHasPrevious] = useState(false)
   const [busy, setBusy] = useState(true)
   const [saving, setSaving] = useState(false)
   const [error, setError] = useState('')
@@ -64,13 +75,9 @@ export default function ProductsPage() {
     }
   }, [showForm])
 
-  // Debounce the search box so typing does not fire a request per keystroke.
-  // The reset to page 1 is batched with the search update so the load effect
-  // below runs exactly once per change.
-  useEffect(() => {
-    const timer = setTimeout(() => { setSearch(searchInput.trim()); setPage(1) }, 300)
-    return () => clearTimeout(timer)
-  }, [searchInput])
+  // The search box is debounced (300ms); a changed search term goes back to page 1
+  // in the same render so the load effect below runs exactly once per change.
+  if (prevSearch !== search) { setPrevSearch(search); setPage(1) }
 
   async function loadProducts(pageToLoad = 1) {
     setBusy(true); setError('')
@@ -84,8 +91,6 @@ export default function ProductsPage() {
       if (requestId !== latestLoad.current) return // superseded by a newer request
       setProducts(rows(data))
       setTotal(Number(data.count ?? rows(data).length ?? 0))
-      setHasNext(Boolean(data.next))
-      setHasPrevious(Boolean(data.previous))
     } catch (err) {
       if (requestId !== latestLoad.current) return
       // The current page fell out of range (e.g. filtering shrank the result
@@ -118,7 +123,7 @@ export default function ProductsPage() {
 
   const pageOf = (page - 1) * pageSize
   const lastOnPage = Math.min(pageOf + products.length, total)
-  const totalPages = Math.max(1, Math.ceil(total / pageSize))
+  const hasFilters = Boolean(search || categoryFilter || statusFilter !== 'active')
 
   function beginCreate() {
     if (!showForm) {
@@ -139,15 +144,12 @@ export default function ProductsPage() {
 
   async function save(event) {
     event.preventDefault(); setSaving(true); setError(''); setFieldErrors({})
-    const localErrors = {}
-    const boxError = validateUnitsPerMasterBox(form.units_per_master_box)
-    if (boxError) localErrors.units_per_master_box = boxError
-    schema.forEach((s) => {
-      if (s.code === 'units_per_master_box') return
-      const problem = attributeErrorText(s, attributeValues[s.code])
-      if (problem) localErrors[s.code] = problem
-    })
-    if (Object.keys(localErrors).length) { setFieldErrors(localErrors); setSaving(false); return }
+    const localErrors = ProductForm.validate(form, schema, attributeValues)
+    if (Object.keys(localErrors).length) {
+      setFieldErrors(localErrors); setSaving(false)
+      focusFirstInvalid(formContainerRef.current)
+      return
+    }
 
     const payload = buildProductPayload({ form, attributeValues })
     try {
@@ -156,29 +158,43 @@ export default function ProductsPage() {
       setForm(emptyProductForm)
       setAttributeValues({})
       setFieldErrors({})
+      toast.success('Product saved')
       await loadProducts(page)
     } catch (err) {
-      if (err?.response?.status === 400) setFieldErrors(mapFieldErrors(err.response.data, schema))
-      else setError(apiErrorMessage(err))
+      if (err?.response?.status === 400) {
+        const { fieldErrors: mapped, nonFieldError } = ProductForm.mapErrors(err, schema)
+        setFieldErrors(mapped)
+        if (nonFieldError) setError(nonFieldError)
+        if (Object.keys(mapped).length) focusFirstInvalid(formContainerRef.current)
+        else if (!nonFieldError) toast.error(apiErrorMessage(err))
+      } else toast.error(apiErrorMessage(err))
     } finally { setSaving(false) }
   }
 
   async function archive(product) {
-    if (!window.confirm(`Archive ${product.name}? It stays in history but cannot be sold until reactivated.`)) return
-    try { await api.delete(`/products/${product.id}/`); await loadProducts(page) }
-    catch (err) { setError(apiErrorMessage(err)) }
+    const ok = await confirm({
+      title: `Archive ${product.name}?`,
+      body: 'It stays in history but cannot be sold until reactivated.',
+      tone: 'danger',
+      confirmLabel: 'Archive',
+    })
+    if (!ok) return
+    try { await api.delete(`/products/${product.id}/`); toast.success(`${product.name} archived`); await loadProducts(page) }
+    catch (err) { toast.error(apiErrorMessage(err)) }
   }
 
   async function reactivate(product) {
-    try { await api.patch(`/products/${product.id}/`, { is_active: true }); await loadProducts(page) }
-    catch (err) { setError(apiErrorMessage(err)) }
+    try { await api.patch(`/products/${product.id}/`, { is_active: true }); toast.success(`${product.name} reactivated`); await loadProducts(page) }
+    catch (err) { toast.error(apiErrorMessage(err)) }
   }
 
   return <section className="page-section">
-    <header className="page-header">
-      <div><p className="eyebrow">Inventory / catalogue</p><h1>Products</h1><p className="page-subtitle">Metadata-driven catalogue with category-specific attributes.</p></div>
-      {isAdmin && <button className="primary-button" onClick={beginCreate}>Add product</button>}
-    </header>
+    <PageHeader
+      eyebrow="Inventory / catalogue"
+      title="Products"
+      subtitle="Metadata-driven catalogue with category-specific attributes."
+      actions={isAdmin && <button type="button" className="btn btn-primary" onClick={beginCreate}><Icon name="plus" size={16} /> Add product</button>}
+    />
     <StatusMessage>{error}</StatusMessage>
 
     {showForm && isAdmin && (
@@ -210,36 +226,39 @@ export default function ProductsPage() {
     <div className="table-frame">
       <div className="table-meta">
         <span>{busy ? 'Loading products...' : `${total === 0 ? 0 : pageOf + 1}–${lastOnPage} of ${total} products`}</span>
-        <div className="filter-row">
-          <label className="filter-field">Search<input value={searchInput} onChange={(e) => setSearchInput(e.target.value)} placeholder="Name, SKU, brand" aria-label="Search products" /></label>
-          <label className="filter-field">Category<select value={categoryFilter} onChange={(e) => { setCategoryFilter(e.target.value); setPage(1) }} aria-label="Filter by category"><option value="">All</option>{categories.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}</select></label>
-          <label className="filter-field">Status<select value={statusFilter} onChange={(e) => { setStatusFilter(e.target.value); setPage(1) }} aria-label="Filter by status"><option value="active">Active</option><option value="inactive">Archived</option><option value="">All</option></select></label>
-        </div>
       </div>
-      {busy ? <div className="empty-state">Loading products...</div> : products.length === 0 ? <div className="empty-state">{search || categoryFilter || statusFilter !== '' ? 'No products match your filters.' : 'No products yet.'}</div> : <div className="table-scroll"><table>
-        <thead><tr><th>Product</th><th>SKU</th><th>Category</th><th>Brand</th><th>MRP</th><th>Stock</th><th>Tax</th><th>Status</th>{isAdmin && <th aria-label="Actions" />}</tr></thead>
-        <tbody>{products.map((product) => { const _low = Number(product.current_stock) <= Number(product.low_stock_threshold); return <tr key={product.id} className={product.is_active ? '' : 'archived-row'}>
-          <td><strong>{product.name}</strong><small className="attribute-summary">{formatAttributes(product)}</small></td>
-          <td><code>{product.sku || '-'}</code></td>
+      <div className="inv-filter-bar">
+        <label className="filter-field"><Icon name="search" size={14} /> Search<input type="search" value={searchInput} onChange={(e) => setSearchInput(e.target.value)} placeholder="Name, SKU, brand" aria-label="Search products" /></label>
+        <label className="filter-field">Category<select value={categoryFilter} onChange={(e) => { setCategoryFilter(e.target.value); setPage(1) }} aria-label="Filter by category"><option value="">All</option>{categories.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}</select></label>
+        <label className="filter-field">Status<select value={statusFilter} onChange={(e) => { setStatusFilter(e.target.value); setPage(1) }} aria-label="Filter by status"><option value="active">Active</option><option value="inactive">Archived</option><option value="">All</option></select></label>
+      </div>
+      {busy ? <div className="loading-state"><Spinner label="Loading products..." /></div>
+        : products.length === 0 ? <EmptyState
+            icon="box"
+            title={hasFilters ? 'No products match your filters.' : 'No products yet.'}
+            body={hasFilters ? 'Try a different search or clear the filters.' : 'Add your first product to start tracking stock.'}
+            action={!hasFilters && isAdmin ? <button type="button" className="btn btn-primary" onClick={beginCreate}><Icon name="plus" size={16} /> Add product</button> : null}
+          />
+        : <div className="table-scroll"><table>
+        <thead><tr><th>Product</th><th>SKU</th><th>Category</th><th>Brand</th><th className="inv-num">MRP</th><th className="inv-num">Stock</th><th>Tax</th><th>Status</th>{isAdmin && <th aria-label="Actions" />}</tr></thead>
+        <tbody>{products.map((product) => { const stockLevel = stockStatus(product); return <tr key={product.id} className={product.is_active ? '' : 'archived-row'}>
+          <td className="product-name-cell"><strong>{product.name}</strong><small className="attribute-summary">{formatAttributes(product)}</small></td>
+          <td className="cell-nowrap"><code>{product.sku || '-'}</code></td>
           <td>{product.category_name || '-'}</td>
           <td>{product.brand || '-'}</td>
-          <td>{product.mrp != null ? money(product.mrp) : '-'}</td>
-          <td>{formatStockWithBoxes(product.current_stock, product)}</td>
+          <td className="inv-num">{product.mrp != null ? money(product.mrp) : '-'}</td>
+          <td className="inv-num">{formatStockWithBoxes(product.current_stock, product)}{stockLevel && <> <StatusBadge status={stockLevel} label={stockLevel === 'OUT_OF_STOCK' ? 'Out of stock' : 'Low stock'} /></>}</td>
           <td><span className="tax-chip">{product.tax_rate != null ? `${Number(product.tax_rate).toFixed(0)}%` : '-'}</span></td>
-          <td>{product.is_active ? 'Active' : 'Archived'}</td>
+          <td><StatusBadge status={product.is_active ? 'ACTIVE' : 'ARCHIVED'} /></td>
           {isAdmin && <td><div className="row-actions">
-            <button className="text-button" onClick={() => beginEdit(product)}>Edit</button>
+            <button type="button" className="btn btn-ghost btn-sm" onClick={() => beginEdit(product)}><Icon name="edit" size={14} /> Edit</button>
             {product.is_active
-              ? <button className="text-button danger" onClick={() => archive(product)}>Archive</button>
-              : <button className="text-button" onClick={() => reactivate(product)}>Reactivate</button>}
+              ? <button type="button" className="btn btn-ghost btn-sm inv-danger-action" onClick={() => archive(product)}><Icon name="trash" size={14} /> Archive</button>
+              : <button type="button" className="btn btn-ghost btn-sm" onClick={() => reactivate(product)}><Icon name="refresh" size={14} /> Reactivate</button>}
           </div></td>}
         </tr> })}</tbody>
       </table></div>}
-      <div className="table-meta pager" role="navigation" aria-label="Product pagination">
-        <button className="pager-button" onClick={() => setPage((current) => Math.max(1, current - 1))} disabled={!hasPrevious || busy}>← Previous</button>
-        <span>Page {page} of {totalPages}{total > 0 ? ` · ${total} products` : ''}</span>
-        <button className="pager-button" onClick={() => setPage((current) => current + 1)} disabled={!hasNext || busy}>Next →</button>
-      </div>
+      <Pagination page={page} count={total} pageSize={pageSize} onPageChange={setPage} />
     </div>
   </section>
 }

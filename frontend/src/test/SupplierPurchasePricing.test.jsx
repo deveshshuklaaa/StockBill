@@ -167,7 +167,7 @@ describe('Supplier Purchase Pricing - SupplierDetailPage UI', () => {
     })
 
     // Click "+ Add Custom MRP"
-    const toggleBtn = screen.getByRole('button', { name: /\+ Add Custom MRP/i })
+    const toggleBtn = screen.getByRole('button', { name: /Add Custom MRP/i })
     await user.click(toggleBtn)
 
     // Custom slab form fields
@@ -254,7 +254,7 @@ describe('Supplier Purchase Pricing - SupplierDetailPage UI', () => {
     })
 
     // "+ Add Custom MRP" should not be rendered
-    expect(screen.queryByRole('button', { name: /\+ Add Custom MRP/i })).not.toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: /Add Custom MRP/i })).not.toBeInTheDocument()
 
     // Editable inputs should not be rendered; rates are displayed as read-only text
     expect(screen.queryByLabelText(/Rate for MRP ₹5.00/i)).not.toBeInTheDocument()

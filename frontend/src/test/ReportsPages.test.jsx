@@ -5,7 +5,7 @@
 // and error states render, permission-gated pages surface 403 messages,
 // and the dashboard cards link into the corresponding reports.
 
-import { render, screen, waitFor } from '@testing-library/react'
+import { fireEvent, render, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { MemoryRouter, Route, Routes } from 'react-router-dom'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
@@ -194,6 +194,39 @@ describe('SalesReportPage', () => {
       expect(captured.customer).toBe('1')
       expect(captured.paymentType).toBe('cash')
     })
+  })
+
+  it('refuses an invalid date range instead of calling the backend', async () => {
+    const user = userEvent.setup()
+    const fetchSpy = vi.spyOn(reportsApi, 'fetchSalesReport').mockResolvedValue(SALES)
+    vi.spyOn(customersApi, 'fetchAllCustomers').mockResolvedValue(customersList.results)
+
+    mount(<SalesReportPage />)
+    await screen.findByText('₹165.20')
+    const callsBefore = fetchSpy.mock.calls.length
+
+    fireEvent.change(screen.getByLabelText(/^From/), { target: { value: '2026-09-20' } })
+    fireEvent.change(screen.getByLabelText(/^To/), { target: { value: '2026-09-10' } })
+    await user.click(screen.getByRole('button', { name: 'Apply' }))
+
+    expect(await screen.findByText('End date must be on or after the start date')).toBeInTheDocument()
+    expect(fetchSpy.mock.calls.length).toBe(callsBefore)
+  })
+
+  it('allows a future end date (e.g. financial-year end)', async () => {
+    const user = userEvent.setup()
+    const fetchSpy = vi.spyOn(reportsApi, 'fetchSalesReport').mockResolvedValue(SALES)
+    vi.spyOn(customersApi, 'fetchAllCustomers').mockResolvedValue(customersList.results)
+
+    mount(<SalesReportPage />)
+    await screen.findByText('₹165.20')
+    const callsBefore = fetchSpy.mock.calls.length
+
+    fireEvent.change(screen.getByLabelText(/^To/), { target: { value: '2999-01-01' } })
+    await user.click(screen.getByRole('button', { name: 'Apply' }))
+
+    expect(screen.queryByText('Date cannot be in the future')).not.toBeInTheDocument()
+    await waitFor(() => expect(fetchSpy.mock.calls.length).toBeGreaterThan(callsBefore))
   })
 
   it('shows the error state on failure', async () => {
@@ -433,6 +466,8 @@ describe('DashboardPage', () => {
     expect(profitCard.getAttribute('href')).toMatch(/^\/reports\/profit\?from=/)
     const inventoryCard = screen.getByText('Inventory value').closest('a')
     expect(inventoryCard.getAttribute('href')).toBe('/reports/inventory')
+    // Today's cards link to a real date, not a stringified function.
+    expect(salesCard.getAttribute('href')).toMatch(/^\/reports\/sales\?from=\d{4}-\d{2}-\d{2}&to=\d{4}-\d{2}-\d{2}$/)
   })
 
   it('renders recent activity and stock alerts with links', async () => {

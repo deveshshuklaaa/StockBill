@@ -8,8 +8,14 @@ import {
 } from '../api/openingStock'
 import { fetchAllProducts } from '../api/inventory'
 import { fetchWarehouses } from '../api/warehouses'
+import ProductForm from '../components/ProductForm'
 import StatusMessage from '../components/StatusMessage'
+import { EmptyState, Field, Icon, PageHeader } from '../components/ui'
+import { useToast } from '../components/Toast'
 import { useAuth } from '../context/AuthContext'
+import { mapFieldErrors, focusFirstInvalid } from '../utils/formErrors'
+import { dateNotFuture, maxDecimals, nonNegativeNumber, positiveNumber, required } from '../utils/validators'
+
 
 function todayISO() {
   return new Date().toISOString().split('T')[0]
@@ -33,6 +39,7 @@ export default function NewOpeningStockPage() {
   const { user } = useAuth()
   const isAdmin = user?.role === 'admin'
   const navigate = useNavigate()
+  const toast = useToast()
 
   const [products, setProducts] = useState([])
   const [warehouses, setWarehouses] = useState([])
@@ -56,6 +63,7 @@ export default function NewOpeningStockPage() {
   // Submission state
   const [submitting, setSubmitting] = useState(false)
   const [error, setError] = useState('')
+  const [errors, setErrors] = useState({})
 
   const selectedProduct = products.find((p) => String(p.id) === String(productId))
   const masterBoxSize =
@@ -134,8 +142,35 @@ export default function NewOpeningStockPage() {
     effectiveDate,
   ])
 
+  // One rule set drives both submit and blur validation. Returns {field: message}.
+  function validate() {
+    const found = {}
+    if (required(effectiveDate)) found.effective_date = 'Effective date is required.'
+    else if (dateNotFuture(effectiveDate)) found.effective_date = 'Effective date cannot be in the future.'
+    if (!warehouseId) found.warehouse = 'Please select a warehouse.'
+    if (!productId) found.product = 'Please select a product.'
+    if (required(quantity)) found.quantity = 'Quantity is required.'
+    else found.quantity = positiveNumber(quantity) || maxDecimals(3)(quantity) || undefined
+    if (required(costPerPiece)) found.cost_per_piece = 'Cost per piece is required.'
+    else found.cost_per_piece = nonNegativeNumber(costPerPiece) || maxDecimals(2)(costPerPiece) || undefined
+    if (reason === 'Other' && !note.trim()) found.note = "Please provide a note when reason is 'Other'."
+    Object.keys(found).forEach((key) => { if (!found[key]) delete found[key] })
+    return found
+  }
+
+  function checkField(name) {
+    const found = validate()
+    setErrors((current) => {
+      const next = { ...current }
+      if (found[name]) next[name] = found[name]
+      else delete next[name]
+      return next
+    })
+  }
+
   async function handleSubmit(e) {
     e.preventDefault()
+    const formEl = e.currentTarget
     setError('')
 
     if (!isAdmin) {
@@ -143,8 +178,10 @@ export default function NewOpeningStockPage() {
       return
     }
 
-    if (reason === 'Other' && !note.trim()) {
-      setError("Please provide a note when reason is 'Other'.")
+    const found = validate()
+    setErrors(found)
+    if (Object.keys(found).length) {
+      focusFirstInvalid(formEl)
       return
     }
 
@@ -167,9 +204,25 @@ export default function NewOpeningStockPage() {
         },
         { idempotencyKey }
       )
+      toast.success(`Opening stock ${result.opening_stock_number || ''} posted`.replace('  ', ' '))
       navigate(`/inventory/opening-stock/${result.id}`)
     } catch (err) {
-      setError(apiErrorMessage(err))
+      const { fieldErrors, nonFieldError } = mapFieldErrors(err)
+      const keyMap = { product: 'product', warehouse: 'warehouse', quantity: 'quantity', cost_per_piece: 'cost_per_piece', effective_date: 'effective_date', note: 'note', reason: 'reason', unit: 'unit' }
+      const mapped = {}
+      const leftover = []
+      Object.entries(fieldErrors).forEach(([key, message]) => {
+        if (keyMap[key]) mapped[keyMap[key]] = message
+        else leftover.push(message)
+      })
+      if (err?.response?.status === 400 && (Object.keys(mapped).length || nonFieldError || leftover.length)) {
+        setErrors(mapped)
+        const text = [nonFieldError, ...leftover].filter(Boolean).join(' ')
+        if (text) setError(text)
+        if (Object.keys(mapped).length) focusFirstInvalid(formEl)
+      } else {
+        toast.error(apiErrorMessage(err))
+      }
     } finally {
       setSubmitting(false)
     }
@@ -178,44 +231,29 @@ export default function NewOpeningStockPage() {
   if (!isAdmin) {
     return (
       <section className="page-section">
-        <header className="page-header">
-          <div>
-            <p className="eyebrow">Inventory Operations</p>
-            <h1>New Opening Stock</h1>
-          </div>
-        </header>
-        <div className="empty-state" style={{ padding: '2rem', textAlign: 'center' }}>
-          <p>Access restricted: Only administrators are authorized to post opening stock.</p>
-          <Link
-            className="secondary-button"
-            to="/inventory/opening-stock"
-            style={{ marginTop: '1rem', display: 'inline-block' }}
-          >
-            View Opening Stock Records
-          </Link>
-        </div>
+        <PageHeader eyebrow="Inventory Operations" title="New Opening Stock" />
+        <EmptyState
+          icon="alert"
+          title="Access restricted"
+          body="Only administrators are authorized to post opening stock."
+          action={<Link className="btn btn-secondary" to="/inventory/opening-stock"><Icon name="eye" size={16} /> View Opening Stock Records</Link>}
+        />
       </section>
     )
   }
 
   return (
     <section className="page-section">
-      <header className="page-header">
-        <div>
-          <p className="eyebrow">Inventory Operations / Opening Stock</p>
-          <h1>New Opening Stock Entry</h1>
-          <p className="page-subtitle">
-            Initialize pre-existing inventory before StockBill operations began.
-          </p>
-        </div>
-        <Link className="secondary-button" to="/inventory/opening-stock">
-          Back to List
-        </Link>
-      </header>
+      <PageHeader
+        eyebrow="Inventory Operations / Opening Stock"
+        title="New Opening Stock Entry"
+        subtitle="Initialize pre-existing inventory before StockBill operations began."
+        actions={<Link className="btn btn-ghost" to="/inventory/opening-stock"><Icon name="arrow-left" size={16} /> Back to List</Link>}
+      />
 
       <StatusMessage type="error">{error}</StatusMessage>
 
-      <form className="record-form" onSubmit={handleSubmit} id="new-opening-stock-form">
+      <form className="record-form" onSubmit={handleSubmit} id="new-opening-stock-form" noValidate>
         <div className="form-heading">
           <div>
             <p className="eyebrow">Number Sequence Preview</p>
@@ -224,31 +262,18 @@ export default function NewOpeningStockPage() {
         </div>
 
         <div className="form-grid">
-          {/* Effective Date */}
-          <label>
-            Effective Date *
+          <Field label="Effective Date" required error={errors.effective_date} hint="Historical or current date (cannot be future).">
             <input
               type="date"
               value={effectiveDate}
               max={todayISO()}
               onChange={(e) => setEffectiveDate(e.target.value)}
-              required
-              aria-label="Effective date"
+              onBlur={() => checkField('effective_date')}
             />
-            <span style={{ fontSize: '0.75rem', color: '#6b7280' }}>
-              Historical or current date (cannot be future).
-            </span>
-          </label>
+          </Field>
 
-          {/* Warehouse */}
-          <label>
-            Warehouse *
-            <select
-              value={warehouseId}
-              onChange={(e) => setWarehouseId(e.target.value)}
-              required
-              aria-label="Select warehouse"
-            >
+          <Field label="Warehouse" required error={errors.warehouse} hint="Only active warehouses can receive opening inventory.">
+            <select value={warehouseId} onChange={(e) => setWarehouseId(e.target.value)} onBlur={() => checkField('warehouse')}>
               <option value="">Select an active warehouse...</option>
               {warehouses.map((w) => (
                 <option key={w.id || w.warehouse} value={w.id || w.warehouse}>
@@ -256,22 +281,16 @@ export default function NewOpeningStockPage() {
                 </option>
               ))}
             </select>
-            <span style={{ fontSize: '0.75rem', color: '#6b7280' }}>
-              Only active warehouses can receive opening inventory.
-            </span>
-          </label>
+          </Field>
 
-          {/* Product */}
-          <label className="full-width">
-            Product *
+          <Field label="Product" required error={errors.product} className="full-width">
             <select
               value={productId}
               onChange={(e) => {
                 setProductId(e.target.value)
                 setUnit('piece')
               }}
-              required
-              aria-label="Select product"
+              onBlur={() => checkField('product')}
             >
               <option value="">Select a product to initialize...</option>
               {products.map((p) => {
@@ -284,16 +303,10 @@ export default function NewOpeningStockPage() {
                 )
               })}
             </select>
-          </label>
+          </Field>
 
-          {/* Unit */}
-          <label>
-            Unit of Entry *
-            <select
-              value={unit}
-              onChange={(e) => setUnit(e.target.value)}
-              aria-label="Select unit"
-            >
+          <Field label="Unit of Entry" required error={errors.unit}>
+            <select value={unit} onChange={(e) => setUnit(e.target.value)}>
               <option value="piece">Piece (Base unit)</option>
               {selectedProduct?.attributes?.units_per_master_box && (
                 <option value="master box">
@@ -301,129 +314,99 @@ export default function NewOpeningStockPage() {
                 </option>
               )}
             </select>
-          </label>
+          </Field>
 
-          {/* Quantity */}
-          <label>
-            Entered Quantity *
+          <Field
+            label="Entered Quantity"
+            required
+            error={errors.quantity}
+            hint={unit === 'master box' ? `= ${Number(quantity || 0) * Number(masterBoxSize)} base pieces` : undefined}
+          >
             <input
               type="number"
               step="any"
               min="0.001"
+              inputMode="decimal"
+              className="stock-num"
               value={quantity}
               onChange={(e) => setQuantity(e.target.value)}
-              placeholder="e.g. 10"
-              required
-              aria-label="Entered quantity"
+              onBlur={() => checkField('quantity')}
+              placeholder="e.g. 12"
             />
-            {unit === 'master box' && (
-              <span style={{ fontSize: '0.75rem', color: '#2563eb' }}>
-                = {Number(quantity || 0) * Number(masterBoxSize)} base pieces
-              </span>
-            )}
-          </label>
+          </Field>
 
-          {/* Cost per piece */}
-          <label className="full-width">
-            Cost per Piece (₹) *
+          <Field
+            label="Cost per Piece (₹)"
+            required
+            error={errors.cost_per_piece}
+            className="full-width"
+            hint="Cost is strictly PER PIECE / BASE UNIT. Never enter the master box cost here."
+          >
             <input
               type="number"
               step="0.01"
               min="0.00"
+              inputMode="decimal"
+              className="stock-num"
               value={costPerPiece}
               onChange={(e) => setCostPerPiece(e.target.value)}
+              onBlur={() => checkField('cost_per_piece')}
               placeholder="e.g. 7.10"
-              required
-              aria-label="Cost per piece"
             />
-            <span style={{ fontSize: '0.8rem', color: '#b45309', fontWeight: 500 }}>
-              ⚠️ Cost is strictly PER PIECE / BASE UNIT. Never enter the master box cost here.
-            </span>
-          </label>
+          </Field>
 
-          {/* Reason */}
-          <label>
-            Reason *
-            <select
-              value={reason}
-              onChange={(e) => setReason(e.target.value)}
-              required
-              aria-label="Reason for opening stock"
-            >
+          <Field label="Reason" required error={errors.reason}>
+            <select value={reason} onChange={(e) => setReason(e.target.value)}>
               {REASONS.map((r) => (
                 <option key={r} value={r}>
                   {r}
                 </option>
               ))}
             </select>
-          </label>
+          </Field>
 
-          {/* Note */}
-          <label>
-            Note {reason === 'Other' && '*'}
+          <Field label="Note" required={reason === 'Other'} error={errors.note}>
             <input
               type="text"
               value={note}
               onChange={(e) => setNote(e.target.value)}
+              onBlur={() => checkField('note')}
               placeholder={reason === 'Other' ? 'Required when reason is Other' : 'Optional notes or audit context'}
-              required={reason === 'Other'}
-              aria-label="Note"
             />
-          </label>
+          </Field>
         </div>
 
         {/* Live Calculation Preview Banner */}
-        <div
-          className="preview-banner"
-          style={{
-            marginTop: '1.5rem',
-            padding: '1.25rem',
-            backgroundColor: previewError ? '#fef2f2' : '#f0fdf4',
-            borderRadius: '6px',
-            border: `1px solid ${previewError ? '#fecaca' : '#bbf7d0'}`,
-          }}
-        >
-          <div style={{ fontWeight: 600, color: previewError ? '#b91c1c' : '#166534', marginBottom: '0.5rem' }}>
-            {previewError ? 'Validation Warning' : 'Authoritative Valuation Preview'}
-          </div>
+        <div className={`adj-preview preview-banner${previewError ? ' is-invalid' : ''}`}>
+          <h3>{previewError ? 'Validation Warning' : 'Authoritative Valuation Preview'}</h3>
 
-          {previewError && (
-            <p style={{ margin: 0, color: '#dc2626', fontSize: '0.9rem' }}>
-              {previewError}
-            </p>
-          )}
+          {previewError && <p className="adj-preview-message">{previewError}</p>}
 
-          {previewing && <p style={{ margin: 0, color: '#6b7280' }}>Calculating backend preview...</p>}
+          {previewing && <p className="adj-preview-message stock-muted">Calculating backend preview...</p>}
 
           {!previewError && preview && (
-            <div
-              style={{
-                display: 'grid',
-                gridTemplateColumns: 'repeat(auto-fit, minmax(160px, 1fr))',
-                gap: '1rem',
-              }}
-            >
+            <div className="adj-preview-grid">
               <div>
-                <span style={{ fontSize: '0.8rem', color: '#4b5563' }}>Base Quantity</span>
-                <div style={{ fontSize: '1.1rem', fontWeight: 700, color: '#111827' }}>
+                <span className="adj-preview-label">Base Quantity</span>
+                <div className="adj-preview-value adj-preview-strong stock-num">
                   {Number(preview.base_quantity).toLocaleString('en-IN')} pcs
                 </div>
               </div>
               <div>
-                <span style={{ fontSize: '0.8rem', color: '#4b5563' }}>Unit Cost</span>
-                <div style={{ fontSize: '1.1rem', fontWeight: 700, color: '#111827' }}>
+                <span className="adj-preview-label">Unit Cost</span>
+                <div className="adj-preview-value adj-preview-strong stock-num">
                   {money(preview.cost_per_piece)} / pc
                 </div>
               </div>
               <div>
-                <span style={{ fontSize: '0.8rem', color: '#4b5563' }}>Total Opening Valuation</span>
-                <div style={{ fontSize: '1.2rem', fontWeight: 700, color: '#047857' }}>
+                <span className="adj-preview-label">Total Opening Valuation</span>
+                <div className="adj-preview-value adj-preview-strong stock-num qty-in">
                   {money(preview.opening_value)}
                 </div>
               </div>
               <div>
-                <span style={{ fontSize: '0.8rem', color: '#4b5563' }}>Initial WAC</span>
-                <div style={{ fontSize: '1.1rem', fontWeight: 700, color: '#111827' }}>
+                <span className="adj-preview-label">Initial WAC</span>
+                <div className="adj-preview-value adj-preview-strong stock-num">
                   {money(preview.cost_per_piece)}
                 </div>
               </div>
@@ -431,23 +414,24 @@ export default function NewOpeningStockPage() {
           )}
 
           {!preview && !previewError && !previewing && (
-            <p style={{ margin: 0, color: '#6b7280', fontSize: '0.85rem' }}>
+            <p className="adj-preview-message stock-muted">
               Select a product, warehouse, quantity, and cost per piece to preview the authoritative inventory valuation.
             </p>
           )}
         </div>
 
-        <div className="form-actions" style={{ marginTop: '1.5rem' }}>
-          <Link className="quiet-button" to="/inventory/opening-stock">
+        <div className="form-actions">
+          <Link className="btn btn-ghost" to="/inventory/opening-stock">
             Cancel
           </Link>
           <button
             type="submit"
-            className="primary-button"
+            className="btn btn-primary"
             disabled={submitting || Boolean(previewError)}
+            aria-busy={submitting || undefined}
             id="btn-submit-opening-stock"
           >
-            {submitting ? 'Initializing...' : 'Post Opening Stock'}
+            <Icon name="check" size={16} /> {submitting ? 'Initializing...' : 'Post Opening Stock'}
           </button>
         </div>
       </form>

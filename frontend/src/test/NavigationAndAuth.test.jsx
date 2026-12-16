@@ -139,6 +139,29 @@ describe('Authentication and Navigation Improvements', () => {
     })
   })
 
+  describe('Login form validation', () => {
+    it('marks both fields as required with placeholders and autocomplete hints', () => {
+      render(<MemoryRouter><LoginPage /></MemoryRouter>)
+      const username = screen.getByLabelText(/username/i)
+      const password = screen.getByLabelText(/password/i)
+      expect(username).toBeRequired()
+      expect(password).toBeRequired()
+      expect(username).toHaveAttribute('autocomplete', 'username')
+      expect(password).toHaveAttribute('autocomplete', 'current-password')
+      expect(username).toHaveAttribute('placeholder')
+      expect(password).toHaveAttribute('placeholder')
+    })
+
+    it('does not call login with empty fields and says what is missing', async () => {
+      const user = userEvent.setup()
+      render(<MemoryRouter><LoginPage /></MemoryRouter>)
+      await user.click(screen.getByRole('button', { name: /sign in/i }))
+      expect(await screen.findAllByText('This field is required')).toHaveLength(2)
+      expect(mockLogin).not.toHaveBeenCalled()
+      expect(screen.getByLabelText(/username/i)).toHaveFocus()
+    })
+  })
+
   describe('ProtectedRoute Behavior', () => {
     it('redirects unauthenticated users to /login preserving from state', () => {
       authContextState.token = null
@@ -224,6 +247,93 @@ describe('Authentication and Navigation Improvements', () => {
       // Staff should not see admin-only links
       expect(nav).not.toHaveTextContent(/purchases/i)
       expect(nav).not.toHaveTextContent(/suppliers/i)
+    })
+  })
+
+  describe('Sidebar active item and drawer', () => {
+    function renderShell(path) {
+      authContextState.token = 'valid-token'
+      authContextState.user = { id: 1, username: 'admin', role: 'admin' }
+      api.get.mockResolvedValue({ data: {} })
+      return render(
+        <MemoryRouter initialEntries={[path]}>
+          <AppShell />
+        </MemoryRouter>
+      )
+    }
+    const activeLinks = () => screen.getAllByRole('link').filter((link) => link.getAttribute('aria-current') === 'page')
+
+    it('highlights only "New invoice" on /invoices/new, not "Invoices" too', () => {
+      renderShell('/invoices/new')
+      const active = activeLinks()
+      expect(active).toHaveLength(1)
+      expect(active[0]).toHaveTextContent('New invoice')
+      expect(active[0]).toHaveClass('active')
+      expect(screen.getByRole('link', { name: 'Invoices' })).not.toHaveClass('active')
+    })
+
+    it('keeps "Invoices" active on an invoice detail page that has no nav entry of its own', () => {
+      renderShell('/invoices/12')
+      const active = activeLinks()
+      expect(active).toHaveLength(1)
+      expect(active[0]).toHaveTextContent('Invoices')
+    })
+
+    it.each([
+      ['/inventory/transfers', 'Transfers'],
+      ['/inventory/adjustments', 'Adjustments'],
+      ['/inventory/opening-stock', 'Opening Stock'],
+      ['/purchases', 'Purchases'],
+      ['/reports/sales-gst', 'Sales GST'],
+      ['/inventory', 'Inventory'],
+    ])('highlights exactly one item on %s', (path, label) => {
+      renderShell(path)
+      const active = activeLinks()
+      expect(active).toHaveLength(1)
+      expect(active[0]).toHaveTextContent(label)
+    })
+
+    it('opens the navigation drawer from the menu button and closes it with Escape', async () => {
+      const user = userEvent.setup()
+      renderShell('/dashboard')
+      const menuButton = screen.getByRole('button', { name: 'Open navigation menu' })
+      expect(menuButton).toHaveAttribute('aria-expanded', 'false')
+      expect(menuButton).toHaveAttribute('aria-controls', 'app-sidebar')
+
+      await user.click(menuButton)
+      expect(menuButton).toHaveAttribute('aria-expanded', 'true')
+      expect(document.querySelector('.app-shell')).toHaveClass('drawer-open')
+      // Focus moves into the drawer.
+      expect(document.getElementById('app-sidebar').contains(document.activeElement)).toBe(true)
+
+      await user.keyboard('{Escape}')
+      expect(menuButton).toHaveAttribute('aria-expanded', 'false')
+      expect(document.querySelector('.app-shell')).not.toHaveClass('drawer-open')
+      expect(menuButton).toHaveFocus()
+    })
+
+    it('closes the drawer when the backdrop is clicked and when a nav link is followed', async () => {
+      const user = userEvent.setup()
+      renderShell('/dashboard')
+      const shell = document.querySelector('.app-shell')
+
+      await user.click(screen.getByRole('button', { name: 'Open navigation menu' }))
+      await user.click(document.querySelector('.drawer-backdrop'))
+      expect(shell).not.toHaveClass('drawer-open')
+
+      await user.click(screen.getByRole('button', { name: 'Open navigation menu' }))
+      expect(shell).toHaveClass('drawer-open')
+      await user.click(screen.getByRole('link', { name: 'Customers' }))
+      expect(shell).not.toHaveClass('drawer-open')
+    })
+
+    it('gives every nav entry an icon instead of a letter', () => {
+      renderShell('/dashboard')
+      const nav = screen.getByRole('navigation', { name: /primary navigation/i })
+      expect(nav.querySelectorAll('.nav-symbol')).toHaveLength(0)
+      nav.querySelectorAll('a.nav-item').forEach((link) => {
+        expect(link.querySelector('svg')).not.toBeNull()
+      })
     })
   })
 })

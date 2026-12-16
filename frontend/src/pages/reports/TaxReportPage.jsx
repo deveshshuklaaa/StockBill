@@ -1,9 +1,9 @@
 import { useEffect, useState } from 'react'
-import { apiErrorMessage, apiForbiddenMessage } from '../../api/client'
+import { apiForbiddenMessage } from '../../api/client'
 import { fetchTaxReport } from '../../api/reports'
 import StatusMessage from '../../components/StatusMessage'
-import ReportsShared from '../../components/ReportsShared'
-import { useReportRange, startOfMonth, today } from '../../components/ReportsShared'
+import ReportFilters, { MetricCard, ReportSummary, useReportRange, startOfMonth, today } from '../../components/ReportsShared'
+import { PageHeader } from '../../components/ui'
 
 function money(value) { return `₹${Number(value || 0).toLocaleString('en-IN', { minimumFractionDigits: 2 })}` }
 
@@ -26,41 +26,38 @@ export default function TaxReportPage() {
   }, [range])
 
   return <section className="page-section">
-    <header className="page-header">
-      <div><p className="eyebrow">Reports / tax</p><h1>GST Summary</h1><p className="page-subtitle">Historical tax snapshots from posted invoices (output) and purchases (input). Internal summary — not a government GST return.</p></div>
-    </header>
+    <PageHeader eyebrow="Reports / tax" title="GST Summary" subtitle="Historical tax snapshots from posted invoices (output) and purchases (input). Internal summary — not a government GST return." />
     <StatusMessage>{error}</StatusMessage>
 
+    <ReportFilters from={fromInput} to={toInput} onFrom={setFromInput} onTo={setToInput} onApply={apply} />
+
     <div className="table-frame">
-      <div className="table-meta">
-        <span>{busy ? 'Calculating...' : `${range.from} → ${range.to}`}</span>
-        <ReportsShared from={fromInput} to={toInput} onFrom={setFromInput} onTo={setToInput} onApply={apply} />
-      </div>
+      <ReportSummary busy={busy}>{`${range.from} → ${range.to}`}</ReportSummary>
 
       {report && <div className="metric-grid">
-        <div className="metric-card"><div className="metric-label">Output tax (sales)</div><div className="metric-value">{money(report.output_tax.total)}</div></div>
-        <div className="metric-card"><div className="metric-label">Input tax (purchases)</div><div className="metric-value">{money(report.input_tax.total)}</div></div>
-        <div className="metric-card"><div className="metric-label">Net tax</div><div className="metric-value">{money(report.net_tax)}</div><div className="metric-hint">Output − input</div></div>
+        <MetricCard label="Output tax (sales)" value={money(report.output_tax.total)} />
+        <MetricCard label="Input tax (purchases)" value={money(report.input_tax.total)} />
+        <MetricCard label="Net tax" value={money(report.net_tax)} hint="Output − input" />
       </div>}
 
       {report && <div className="table-scroll"><table>
-        <thead><tr><th>Component</th><th style={{ textAlign: 'right' }}>Taxable value</th><th style={{ textAlign: 'right' }}>CGST</th><th style={{ textAlign: 'right' }}>SGST</th><th style={{ textAlign: 'right' }}>IGST</th><th style={{ textAlign: 'right' }}>Total</th></tr></thead>
+        <thead><tr><th>Component</th><th className="num">Taxable value</th><th className="num">CGST</th><th className="num">SGST</th><th className="num">IGST</th><th className="num">Total</th></tr></thead>
         <tbody>
           <tr>
             <td><strong>OUTPUT — sales</strong></td>
-            <td style={{ textAlign: 'right' }}>{money(report.output_tax.taxable_sales)}</td>
-            <td style={{ textAlign: 'right' }}>{money(report.output_tax.cgst)}</td>
-            <td style={{ textAlign: 'right' }}>{money(report.output_tax.sgst)}</td>
-            <td style={{ textAlign: 'right' }}>{money(report.output_tax.igst)}</td>
-            <td style={{ textAlign: 'right' }}><strong>{money(report.output_tax.total)}</strong></td>
+            <td className="num">{money(report.output_tax.taxable_sales)}</td>
+            <td className="num">{money(report.output_tax.cgst)}</td>
+            <td className="num">{money(report.output_tax.sgst)}</td>
+            <td className="num">{money(report.output_tax.igst)}</td>
+            <td className="num"><strong>{money(report.output_tax.total)}</strong></td>
           </tr>
           <tr>
             <td><strong>INPUT — purchases</strong></td>
-            <td style={{ textAlign: 'right' }}>{money(report.input_tax.taxable_purchases)}</td>
-            <td style={{ textAlign: 'right' }}>{money(report.input_tax.cgst)}</td>
-            <td style={{ textAlign: 'right' }}>{money(report.input_tax.sgst)}</td>
-            <td style={{ textAlign: 'right' }}>{money(report.input_tax.igst)}</td>
-            <td style={{ textAlign: 'right' }}><strong>{money(report.input_tax.total)}</strong></td>
+            <td className="num">{money(report.input_tax.taxable_purchases)}</td>
+            <td className="num">{money(report.input_tax.cgst)}</td>
+            <td className="num">{money(report.input_tax.sgst)}</td>
+            <td className="num">{money(report.input_tax.igst)}</td>
+            <td className="num"><strong>{money(report.input_tax.total)}</strong></td>
           </tr>
         </tbody>
       </table></div>}

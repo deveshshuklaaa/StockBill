@@ -3,6 +3,7 @@ import userEvent from '@testing-library/user-event'
 import { MemoryRouter } from 'react-router-dom'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import InventoryPage from '../pages/InventoryPage'
+import { ToastProvider } from '../components/Toast'
 import * as inventoryApi from '../api/inventory'
 import * as warehousesApi from '../api/warehouses'
 
@@ -28,7 +29,7 @@ const BALANCES = {
 const WAREHOUSES = [{ id: 1, name: 'Main Warehouse', code: 'MAIN' }, { id: 2, name: 'Godown 2', code: 'GD2' }]
 
 function mount() {
-  return render(<MemoryRouter><InventoryPage /></MemoryRouter>)
+  return render(<MemoryRouter><ToastProvider><InventoryPage /></ToastProvider></MemoryRouter>)
 }
 
 describe('InventoryPage stock export', () => {

@@ -1,16 +1,49 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { apiErrorMessage } from '../api/client'
 import { exportInvoiceItemSummaryXlsx, fetchInvoiceItemSummary } from '../api/invoices'
 import StatusMessage from './StatusMessage'
+import { EmptyState, Icon, Spinner } from './ui'
+import { useToast } from './Toast'
 import ItemSummaryPrintDocument from './ItemSummaryPrintDocument'
 import { formatQuantityWithUnit, formatStockWithBoxes } from '../utils/format'
 
+const FOCUSABLE = 'button:not([disabled]), [href], input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])'
+
 export default function InvoiceItemSummaryModal({ isOpen, onClose, selectedIds = [] }) {
+  const dialogRef = useRef(null)
+  const onCloseRef = useRef(onClose)
+  onCloseRef.current = onClose
+
+  // Move focus into the dialog on open, close on Escape from anywhere, and
+  // hand focus back to whatever opened it on close.
+  useEffect(() => {
+    if (!isOpen) return undefined
+    const returnTo = document.activeElement
+    dialogRef.current?.focus()
+    const onKey = (event) => { if (event.key === 'Escape') onCloseRef.current?.() }
+    document.addEventListener('keydown', onKey)
+    return () => {
+      document.removeEventListener('keydown', onKey)
+      if (returnTo && typeof returnTo.focus === 'function' && document.contains(returnTo)) returnTo.focus()
+    }
+  }, [isOpen])
+
+  const trapTab = (event) => {
+    if (event.key !== 'Tab') return
+    const nodes = dialogRef.current?.querySelectorAll(FOCUSABLE)
+    if (!nodes?.length) return
+    const first = nodes[0]
+    const last = nodes[nodes.length - 1]
+    const active = document.activeElement
+    if (event.shiftKey && (active === first || active === dialogRef.current)) { event.preventDefault(); last.focus() }
+    else if (!event.shiftKey && active === last) { event.preventDefault(); first.focus() }
+  }
   const [loading, setLoading] = useState(false)
   const [exporting, setExporting] = useState(false)
   const [error, setError] = useState('')
   const [data, setData] = useState(null)
   const [generatedAt, setGeneratedAt] = useState('')
+  const toast = useToast()
 
   useEffect(() => {
     if (!isOpen || selectedIds.length === 0) {
@@ -50,8 +83,9 @@ export default function InvoiceItemSummaryModal({ isOpen, onClose, selectedIds =
     setError('')
     try {
       await exportInvoiceItemSummaryXlsx(selectedIds)
+      toast.success('Item-wise summary exported.')
     } catch (err) {
-      setError(apiErrorMessage(err))
+      toast.error(apiErrorMessage(err))
     } finally {
       setExporting(false)
     }
@@ -70,156 +104,40 @@ export default function InvoiceItemSummaryModal({ isOpen, onClose, selectedIds =
 
   return (
     <>
-      <style>{`
-        @media screen {
-          .printable-summary {
-            display: none !important;
-          }
-        }
-        @media print {
-          @page {
-            size: A4 portrait;
-            margin: 12mm;
-          }
-          html, body, #root, .app-shell, .main-content, .page-section {
-            height: auto !important;
-            min-height: auto !important;
-            max-height: none !important;
-            overflow: visible !important;
-            width: 100% !important;
-            margin: 0 !important;
-            padding: 0 !important;
-            background: #ffffff !important;
-            display: block !important;
-            position: static !important;
-          }
-          .no-print,
-          .modal-backdrop,
-          .sidebar,
-          .page-header,
-          .table-frame,
-          .table-meta,
-          .filter-row,
-          .pager,
-          .detail-toolbar,
-          button {
-            display: none !important;
-          }
-          .printable-summary {
-            display: block !important;
-            width: 100% !important;
-            height: auto !important;
-            max-height: none !important;
-            overflow: visible !important;
-            position: static !important;
-            margin: 0 !important;
-            padding: 0 !important;
-            background: #ffffff !important;
-            color: #111827 !important;
-          }
-          .printable-summary table {
-            width: 100% !important;
-            height: auto !important;
-            overflow: visible !important;
-            border-collapse: collapse !important;
-          }
-          .printable-summary thead {
-            display: table-header-group !important;
-          }
-          .printable-summary tbody {
-            display: table-row-group !important;
-          }
-          .printable-summary tr {
-            break-inside: avoid !important;
-            page-break-inside: avoid !important;
-          }
-          .printable-summary th,
-          .printable-summary td {
-            border: 1px solid #cbd5cd !important;
-            padding: 6px 8px !important;
-            font-size: 10pt !important;
-          }
-          .printable-summary th {
-            background-color: #f2f6f3 !important;
-            font-weight: 700 !important;
-            -webkit-print-color-adjust: exact !important;
-            print-color-adjust: exact !important;
-          }
-        }
-      `}</style>
-
       <div
-        className="modal-backdrop no-print"
-        style={{
-          position: 'fixed',
-          inset: 0,
-          backgroundColor: 'rgba(0, 0, 0, 0.55)',
-          display: 'flex',
-          alignItems: 'center',
-          justifyContent: 'center',
-          zIndex: 1000,
-          padding: '16px',
-        }}
+        className="ui-modal-backdrop no-print"
         role="dialog"
         aria-modal="true"
         aria-labelledby="summary-modal-title"
+        onKeyDown={trapTab}
       >
-        <div
-          className="modal-content"
-          style={{
-            backgroundColor: '#fff',
-            borderRadius: '8px',
-            padding: '24px',
-            maxWidth: '850px',
-            width: '100%',
-            maxHeight: '90vh',
-            display: 'flex',
-            flexDirection: 'column',
-            boxShadow: '0 20px 25px -5px rgba(0, 0, 0, 0.25)',
-          }}
-        >
+        <div className="ui-modal summary-modal" ref={dialogRef} tabIndex={-1}>
           {/* Header */}
-          <div
-            className="summary-header-block"
-            style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', marginBottom: '16px' }}
-          >
+          <div className="summary-header-block">
             <div>
-              <p
-                className="eyebrow"
-                style={{ margin: 0, color: '#688073' }}
-              >
-                Billing / Report
-              </p>
-              <h2
-                id="summary-modal-title"
-                style={{ margin: '4px 0 0', color: '#1e382b', fontSize: '20px', fontWeight: 700 }}
-              >
-                Item-wise Summary
-              </h2>
+              <p className="eyebrow summary-eyebrow">Billing / Report</p>
+              <h2 id="summary-modal-title" className="ui-modal-title">Item-wise Summary</h2>
             </div>
             <button
               type="button"
-              className="quiet-button no-print"
-              style={{ fontSize: '20px', lineHeight: 1, padding: '4px 8px' }}
+              className="btn btn-ghost btn-sm no-print"
               onClick={onClose}
               aria-label="Close summary modal"
             >
-              ✕
+              <Icon name="x" />
             </button>
           </div>
 
           <StatusMessage>{error}</StatusMessage>
 
           {loading ? (
-            <div className="empty-state" style={{ padding: '40px 0' }}>
-              Loading item summary...
-            </div>
+            <div className="empty-state summary-state"><Spinner label="Loading item summary..." /></div>
           ) : error ? (
-            <div style={{ padding: '20px 0', textAlign: 'center' }}>
-              <p style={{ color: '#c53030' }}>Failed to load summary.</p>
+            <div className="summary-state">
+              <p className="text-danger">Failed to load summary.</p>
               <button
                 type="button"
-                className="primary-button"
+                className="btn btn-primary"
                 onClick={() => {
                   setLoading(true)
                   setError('')
@@ -232,88 +150,56 @@ export default function InvoiceItemSummaryModal({ isOpen, onClose, selectedIds =
                     .finally(() => setLoading(false))
                 }}
               >
-                Retry
+                <Icon name="refresh" /> Retry
               </button>
             </div>
           ) : (
             <>
               {/* Selected invoices metadata */}
-              <div
-                className="summary-meta-card"
-                style={{
-                  backgroundColor: '#f3f6f3',
-                  border: '1px solid #d4ded6',
-                  borderRadius: '6px',
-                  padding: '12px 16px',
-                  marginBottom: '16px',
-                  fontSize: '13px',
-                }}
-              >
-                <div style={{ display: 'flex', justifyContent: 'space-between', flexWrap: 'wrap', gap: '8px' }}>
-                  <div style={{ flex: 1, minWidth: '220px' }}>
-                    <span style={{ color: '#55695e' }}>Selected Invoices: </span>
+              <div className="summary-meta-card">
+                <div className="summary-meta-row">
+                  <div className="summary-meta-invoices">
+                    <span className="text-muted">Selected Invoices: </span>
                     <strong className="selected-invoices-list">
                       {invoiceNumbers.length > 0 ? invoiceNumbers.join(', ') : `${invoiceCount} invoices`}
                     </strong>
                   </div>
                   <div>
-                    <span style={{ color: '#55695e' }}>Generated Date/Time: </span>
+                    <span className="text-muted">Generated Date/Time: </span>
                     <strong>{generatedAt || '—'}</strong>
                   </div>
                 </div>
-                <p
-                  className="aggregation-note"
-                  style={{ margin: '8px 0 0', fontSize: '11px', color: '#687e71', fontStyle: 'italic' }}
-                >
+                <p className="aggregation-note">
                   Authoritative aggregation across all selected posted invoices. Quantities reflect base inventory units.
                 </p>
               </div>
 
               {items.length === 0 ? (
-                <div className="empty-state" style={{ padding: '30px 0' }}>
-                  No items found in selected invoices.
-                </div>
+                <EmptyState icon="box" title="No items found in selected invoices." />
               ) : (
-                <div
-                  className="table-scroll"
-                  style={{ flex: 1, overflowY: 'auto', maxHeight: '50vh', border: '1px solid #e1e7e2' }}
-                >
-                  <table className="print-table" style={{ width: '100%', borderCollapse: 'collapse' }}>
+                <div className="table-scroll summary-table-scroll">
+                  <table className="print-table">
                     <thead>
-                      <tr style={{ background: '#f8faf8', borderBottom: '2px solid #cbd8ce' }}>
-                        <th style={{ textAlign: 'left', padding: '10px 12px' }}>Product</th>
-                        <th style={{ textAlign: 'left', padding: '10px 12px' }}>SKU</th>
-                        <th style={{ textAlign: 'left', padding: '10px 12px' }}>Variant / Pack</th>
-                        <th style={{ textAlign: 'right', padding: '10px 12px' }}>MRP</th>
-                        <th style={{ textAlign: 'right', padding: '10px 12px' }}>Total Quantity</th>
-                        <th style={{ textAlign: 'center', padding: '10px 12px' }}>Invoice Count</th>
+                      <tr>
+                        <th>Product</th>
+                        <th>SKU</th>
+                        <th>Variant / Pack</th>
+                        <th className="text-right">MRP</th>
+                        <th className="text-right">Total Quantity</th>
+                        <th className="text-center">Invoice Count</th>
                       </tr>
                     </thead>
                     <tbody>
                       {items.map((item) => (
-                        <tr key={item.product_id} style={{ borderBottom: '1px solid #eef2ee' }}>
-                          <td style={{ padding: '10px 12px' }}>
-                            <strong>{item.product_name}</strong>
-                          </td>
-                          <td style={{ padding: '10px 12px', color: '#4a5d52', fontSize: '12px' }}>
-                            {item.sku || '—'}
-                          </td>
-                          <td style={{ padding: '10px 12px', color: '#687e71', fontSize: '12px' }}>
-                            {item.variant_summary || '—'}
-                          </td>
-                          <td style={{ textAlign: 'right', padding: '10px 12px', whiteSpace: 'nowrap' }}>
+                        <tr key={item.product_id}>
+                          <td><strong>{item.product_name}</strong></td>
+                          <td className="text-muted">{item.sku || '—'}</td>
+                          <td className="text-muted">{item.variant_summary || '—'}</td>
+                          <td className="text-right col-nowrap">
                             {item.mrp != null ? `₹${Number(item.mrp).toFixed(2)}` : '—'}
                           </td>
-                          <td style={{ textAlign: 'right', padding: '10px 12px', whiteSpace: 'nowrap' }}>
-                            <strong>
-                              {formatStockWithBoxes(item.total_base_quantity, item)}
-                            </strong>
-                          </td>
-                          <td style={{ textAlign: 'center', padding: '10px 12px' }}>
-                            <span className="type-chip" style={{ fontSize: '11px' }}>
-                              {item.invoice_count}
-                            </span>
-                          </td>
+                          <td className="text-right col-nowrap"><strong>{formatStockWithBoxes(item.total_base_quantity, item)}</strong></td>
+                          <td className="text-center"><span className="type-chip">{item.invoice_count}</span></td>
                         </tr>
                       ))}
                     </tbody>
@@ -322,58 +208,38 @@ export default function InvoiceItemSummaryModal({ isOpen, onClose, selectedIds =
               )}
 
               {/* Bottom Totals & Controls */}
-              <div
-                className="summary-footer-block"
-                style={{
-                  display: 'flex',
-                  justifyContent: 'space-between',
-                  alignItems: 'center',
-                  marginTop: '16px',
-                  paddingTop: '14px',
-                  borderTop: '2px solid #274b38',
-                  flexWrap: 'wrap',
-                  gap: '12px',
-                }}
-              >
-                <div style={{ display: 'flex', gap: '20px', flexWrap: 'wrap' }}>
+              <div className="summary-footer-block">
+                <div className="summary-totals">
                   <div>
-                    <span style={{ color: '#55695e', fontSize: '13px' }}>Total Products: </span>
-                    <strong style={{ color: '#1e382b', fontSize: '15px' }}>{items.length}</strong>
+                    <span className="text-muted">Total Products: </span>
+                    <strong>{items.length}</strong>
                   </div>
                   <div>
-                    <span style={{ color: '#55695e', fontSize: '13px' }}>Total Base Quantity: </span>
-                    <strong style={{ color: '#1e382b', fontSize: '16px' }}>
-                      {formatQuantityWithUnit(totalBaseQty, 'piece')}
-                    </strong>
+                    <span className="text-muted">Total Base Quantity: </span>
+                    <strong>{formatQuantityWithUnit(totalBaseQty, 'piece')}</strong>
                   </div>
                 </div>
 
-                <div className="no-print" style={{ display: 'flex', gap: '10px', alignItems: 'center' }}>
+                <div className="inline-actions no-print">
                   <button
                     type="button"
-                    className="quiet-button"
-                    style={{ border: '1px solid #cbd5cd', padding: '6px 14px', display: 'flex', alignItems: 'center', gap: '6px' }}
+                    className="btn btn-ghost"
                     onClick={handlePrint}
                     disabled={items.length === 0}
                     aria-label="Print item-wise summary"
                   >
-                    <span>🖨️</span> Print
+                    <Icon name="print" /> Print
                   </button>
                   <button
                     type="button"
-                    className="quiet-button"
-                    style={{ border: '1px solid #274b38', color: '#274b38', padding: '6px 14px', fontWeight: 600 }}
+                    className="btn btn-secondary"
                     onClick={handleExportExcel}
                     disabled={exporting || items.length === 0}
+                    aria-busy={exporting || undefined}
                   >
-                    {exporting ? 'Exporting...' : 'Export Excel'}
+                    <Icon name="download" /> {exporting ? 'Exporting...' : 'Export Excel'}
                   </button>
-                  <button
-                    type="button"
-                    className="primary-button"
-                    style={{ padding: '6px 16px' }}
-                    onClick={onClose}
-                  >
+                  <button type="button" className="btn btn-primary" onClick={onClose}>
                     Close
                   </button>
                 </div>

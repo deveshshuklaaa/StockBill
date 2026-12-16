@@ -3,7 +3,8 @@ import { apiErrorMessage } from '../../api/client'
 import { fetchAllCustomers } from '../../api/customers'
 import { fetchSalesReport } from '../../api/reports'
 import StatusMessage from '../../components/StatusMessage'
-import ReportsShared, { useReportRange, startOfMonth, today } from '../../components/ReportsShared'
+import ReportFilters, { FilterSelect, MetricCard, ReportSummary, useReportRange, startOfMonth, today } from '../../components/ReportsShared'
+import { PageHeader } from '../../components/ui'
 
 function money(value) { return `₹${Number(value || 0).toLocaleString('en-IN', { minimumFractionDigits: 2 })}` }
 
@@ -38,29 +39,26 @@ export default function SalesReportPage() {
   }
 
   return <section className="page-section">
-    <header className="page-header">
-      <div><p className="eyebrow">Reports / sales</p><h1>Sales Summary</h1><p className="page-subtitle">POSTED invoices only — drafts and cancelled sales are excluded from active totals.</p></div>
-    </header>
+    <PageHeader eyebrow="Reports / sales" title="Sales Summary" subtitle="POSTED invoices only — drafts and cancelled sales are excluded from active totals." />
     <StatusMessage>{error}</StatusMessage>
 
+    <ReportFilters from={fromInput} to={toInput} onFrom={setFromInput} onTo={setToInput} onApply={applyAll}>
+      <FilterSelect label="Customer"><select value={customer} onChange={(e) => setCustomer(e.target.value)} aria-label="Filter by customer"><option value="">All</option>{customers.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}</select></FilterSelect>
+      <FilterSelect label="Payment"><select value={paymentType} onChange={(e) => setPaymentType(e.target.value)} aria-label="Filter by payment type"><option value="">All</option><option value="cash">Cash</option><option value="credit">Credit</option></select></FilterSelect>
+    </ReportFilters>
+
     <div className="table-frame">
-      <div className="table-meta">
-        <span>{busy ? 'Calculating...' : `${report ? report.invoice_count : 0} posted invoice${report?.invoice_count === 1 ? '' : 's'} · ${range.from} → ${range.to}`}</span>
-        <ReportsShared from={fromInput} to={toInput} onFrom={setFromInput} onTo={setToInput} onApply={applyAll}>
-          <label className="filter-field">Customer<select value={customer} onChange={(e) => setCustomer(e.target.value)} aria-label="Filter by customer"><option value="">All</option>{customers.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}</select></label>
-          <label className="filter-field">Payment<select value={paymentType} onChange={(e) => setPaymentType(e.target.value)} aria-label="Filter by payment type"><option value="">All</option><option value="cash">Cash</option><option value="credit">Credit</option></select></label>
-        </ReportsShared>
-      </div>
+      <ReportSummary busy={busy}>{`${report ? report.invoice_count : 0} posted invoice${report?.invoice_count === 1 ? '' : 's'} · ${range.from} → ${range.to}`}</ReportSummary>
 
       {report && <div className="metric-grid">
-        <div className="metric-card"><div className="metric-label">Gross sales</div><div className="metric-value">{money(report.gross_sales)}</div></div>
-        <div className="metric-card"><div className="metric-label">Discounts</div><div className="metric-value">{money(report.discounts)}</div></div>
-        <div className="metric-card"><div className="metric-label">Taxable sales</div><div className="metric-value">{money(report.taxable_sales)}</div></div>
-        <div className="metric-card"><div className="metric-label">GST collected</div><div className="metric-value">{money(report.gst)}</div></div>
-        <div className="metric-card"><div className="metric-label">Net sales</div><div className="metric-value">{money(report.net_sales)}</div></div>
-        <div className="metric-card"><div className="metric-label">COGS</div><div className="metric-value">{money(report.cogs)}</div></div>
-        <div className="metric-card"><div className="metric-label">Gross profit</div><div className="metric-value">{money(report.gross_profit)}</div></div>
-        <div className="metric-card cancelled-metric"><div className="metric-label">Cancelled sales</div><div className="metric-value">{money(report.cancelled_invoice_value)}</div><div className="metric-hint">{report.cancelled_invoice_count} invoice(s) excluded</div></div>
+        <MetricCard label="Gross sales" value={money(report.gross_sales)} />
+        <MetricCard label="Discounts" value={money(report.discounts)} />
+        <MetricCard label="Taxable sales" value={money(report.taxable_sales)} />
+        <MetricCard label="GST collected" value={money(report.gst)} />
+        <MetricCard label="Net sales" value={money(report.net_sales)} />
+        <MetricCard label="COGS" value={money(report.cogs)} />
+        <MetricCard label="Gross profit" value={money(report.gross_profit)} />
+        <MetricCard tone="danger" label="Cancelled sales" value={money(report.cancelled_invoice_value)} hint={`${report.cancelled_invoice_count} invoice(s) excluded`} />
       </div>}
     </div>
   </section>

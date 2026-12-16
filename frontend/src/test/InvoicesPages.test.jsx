@@ -13,6 +13,8 @@ import InvoiceDetailPage from '../pages/InvoiceDetailPage'
 import NewInvoicePage from '../pages/NewInvoicePage'
 import * as invoicesApi from '../api/invoices'
 import * as client from '../api/client'
+import { ToastProvider } from '../components/Toast'
+import { ConfirmProvider } from '../hooks/useConfirm'
 
 const useAuth = vi.hoisted(() => vi.fn(() => ({ user: { id: 1, username: 'tester', role: 'admin' }, token: 'tok', loading: false })))
 vi.mock('../context/AuthContext', () => ({ useAuth }))
@@ -139,13 +141,17 @@ function mountPage(ui, { role = 'admin', route = '/invoices' } = {}) {
   mockUser = role ? { id: 1, username: 'tester', role } : null
   useAuth.mockImplementation(() => ({ user: mockUser, token: 'tok', loading: false }))
   return render(
-    <MemoryRouter initialEntries={[route]}>
-      <Routes>
-        <Route path="/invoices" element={ui === 'list' ? <InvoicesPage /> : undefined} />
-        <Route path="/invoices/:id" element={ui === 'detail' ? <InvoiceDetailPage /> : undefined} />
-        <Route path="/invoices/new" element={ui === 'editor' ? <NewInvoicePage /> : undefined} />
-      </Routes>
-    </MemoryRouter>
+    <ToastProvider>
+      <ConfirmProvider>
+        <MemoryRouter initialEntries={[route]}>
+          <Routes>
+            <Route path="/invoices" element={ui === 'list' ? <InvoicesPage /> : undefined} />
+            <Route path="/invoices/:id" element={ui === 'detail' ? <InvoiceDetailPage /> : undefined} />
+            <Route path="/invoices/new" element={ui === 'editor' ? <NewInvoicePage /> : undefined} />
+          </Routes>
+        </MemoryRouter>
+      </ConfirmProvider>
+    </ToastProvider>
   )
 }
 
@@ -173,8 +179,8 @@ describe('InvoicesPage', () => {
     })
     expect(screen.getByText('3 invoices')).toBeInTheDocument()
     expect(screen.getAllByText('J K Traders').length).toBe(2)
-    expect(screen.getAllByText('POSTED').length).toBe(2)
-    expect(screen.getByText('CANCELLED')).toBeInTheDocument()
+    expect(screen.getAllByText('Posted', { selector: '.status-badge' }).length).toBe(2)
+    expect(screen.getByText('Cancelled', { selector: '.status-badge' })).toBeInTheDocument()
     expect(screen.getByText('₹1,102.00')).toBeInTheDocument()
     const viewLinks = screen.getAllByRole('link', { name: 'View' })
     expect(viewLinks.length).toBe(3)
@@ -215,14 +221,14 @@ describe('InvoicesPage', () => {
     let capturedParams = null
     vi.spyOn(invoicesApi, 'fetchInvoices').mockImplementation(async (params = {}) => {
       capturedParams = params
-      return PAGE_1
+      return { ...PAGE_1, count: 60 }
     })
 
     mountPage('list')
     await screen.findByText('INV-20260912-1')
 
-    const next = screen.getByRole('button', { name: 'Next →' })
-    const previous = screen.getByRole('button', { name: '← Previous' })
+    const next = screen.getByRole('button', { name: /Next/ })
+    const previous = screen.getByRole('button', { name: /Prev/ })
     expect(previous).toBeDisabled()
     expect(next).not.toBeDisabled()
 
@@ -357,7 +363,7 @@ describe('InvoiceDetailPage', () => {
       )
     ).toBeInTheDocument()
     expect(screen.getByText('₹1,102.00')).toBeInTheDocument()
-    expect(screen.getByText('POSTED')).toBeInTheDocument()
+    expect(screen.getByText('Posted')).toBeInTheDocument()
     // Cancel lives in the toolbar for admin users on a posted invoice.
     expect(screen.getByText('Cancel invoice')).toBeInTheDocument()
   })
@@ -384,7 +390,7 @@ describe('InvoiceDetailPage', () => {
     mountPage('detail', { route: '/invoices/13' })
 
     await waitFor(() => {
-      expect(screen.getByText('CANCELLED')).toBeInTheDocument()
+      expect(screen.getByText('Cancelled')).toBeInTheDocument()
     })
     expect(screen.getByText(/Cancelled: Wrong entry/)).toBeInTheDocument()
     expect(
@@ -447,7 +453,7 @@ describe('InvoiceDetailPage', () => {
       expect(cancelSpy).toHaveBeenCalledWith('11', 'Duplicate bill')
     })
     await waitFor(() => {
-      expect(screen.getByText('CANCELLED')).toBeInTheDocument()
+      expect(screen.getByText('Cancelled')).toBeInTheDocument()
     })
   })
 
@@ -544,17 +550,34 @@ describe('InvoiceDetailPage', () => {
       const deleteBtn = screen.getByRole('button', { name: /Delete draft invoice Draft #21/i })
       await user.click(deleteBtn)
 
-      expect(screen.getByRole('heading', { name: 'Delete Draft Invoice?' })).toBeInTheDocument()
-      expect(screen.getByText('This will permanently remove this draft invoice and its line items. This action cannot be undone.')).toBeInTheDocument()
+      const dialog = screen.getByRole('alertdialog')
+      expect(within(dialog).getByRole('heading', { name: 'Delete draft invoice?' })).toBeInTheDocument()
+      expect(within(dialog).getByText('This will permanently remove this draft invoice and its line items. This action cannot be undone.')).toBeInTheDocument()
 
-      const confirmBtn = screen.getAllByRole('button', { name: 'Delete Draft' }).find(b => b.classList.contains('primary-button'))
-      await user.click(confirmBtn)
+      await user.click(within(dialog).getByRole('button', { name: 'Yes, delete' }))
 
-      expect(deleteSpy).toHaveBeenCalledWith(21)
+      await waitFor(() => expect(deleteSpy).toHaveBeenCalledWith(21))
       await waitFor(() => {
         expect(screen.queryByText('Draft #21')).not.toBeInTheDocument()
       })
       expect(screen.getByText(/deleted successfully/i)).toBeInTheDocument()
+    })
+
+    it('does not delete the draft when the confirmation is cancelled', async () => {
+      const user = userEvent.setup()
+      vi.spyOn(invoicesApi, 'fetchInvoices').mockResolvedValue(PAGE_WITH_DRAFT)
+      const deleteSpy = vi.spyOn(invoicesApi, 'deleteDraftInvoice').mockResolvedValue({})
+
+      mountPage('list')
+      await screen.findByText('Draft #21')
+
+      await user.click(screen.getByRole('button', { name: /Delete draft invoice Draft #21/i }))
+      const dialog = await screen.findByRole('alertdialog')
+      await user.click(within(dialog).getByRole('button', { name: 'Cancel' }))
+
+      expect(screen.queryByRole('alertdialog')).not.toBeInTheDocument()
+      expect(deleteSpy).not.toHaveBeenCalled()
+      expect(screen.getByText('Draft #21')).toBeInTheDocument()
     })
 
     it('shows Delete draft button on detail page for DRAFT', async () => {
@@ -582,13 +605,13 @@ describe('InvoiceDetailPage', () => {
 
       await user.click(screen.getByRole('button', { name: 'Delete draft' }))
 
-      expect(screen.getByRole('heading', { name: 'Delete Draft Invoice?' })).toBeInTheDocument()
-      expect(screen.getByText('This will permanently remove this draft invoice and its line items. This action cannot be undone.')).toBeInTheDocument()
+      const dialog = screen.getByRole('alertdialog')
+      expect(within(dialog).getByRole('heading', { name: 'Delete draft invoice?' })).toBeInTheDocument()
+      expect(within(dialog).getByText('This will permanently remove this draft invoice and its line items. This action cannot be undone.')).toBeInTheDocument()
 
-      const confirmBtn = screen.getByRole('button', { name: 'Delete Draft' })
-      await user.click(confirmBtn)
+      await user.click(within(dialog).getByRole('button', { name: 'Yes, delete' }))
 
-      expect(deleteSpy).toHaveBeenCalledWith('21')
+      await waitFor(() => expect(deleteSpy).toHaveBeenCalledWith('21'))
     })
 
     it('displays API error message when draft deletion fails', async () => {
@@ -602,9 +625,8 @@ describe('InvoiceDetailPage', () => {
       await screen.findByText('Draft #21')
 
       await user.click(screen.getByRole('button', { name: /Delete draft invoice Draft #21/i }))
-      await screen.findByRole('heading', { name: 'Delete Draft Invoice?' })
-      const confirmBtn = screen.getAllByRole('button', { name: 'Delete Draft' }).find(b => b.classList.contains('primary-button'))
-      await user.click(confirmBtn)
+      const dialog = await screen.findByRole('alertdialog')
+      await user.click(within(dialog).getByRole('button', { name: 'Yes, delete' }))
 
       await waitFor(() => {
         expect(screen.getByText(/You do not have permission to perform this action/i)).toBeInTheDocument()

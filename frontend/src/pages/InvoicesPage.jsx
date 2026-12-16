@@ -4,60 +4,48 @@ import { apiErrorMessage } from '../api/client'
 import { deleteDraftInvoice, fetchInvoices, printInvoicePdf } from '../api/invoices'
 import InvoiceItemSummaryModal from '../components/InvoiceItemSummaryModal'
 import StatusMessage from '../components/StatusMessage'
+import { useToast } from '../components/Toast'
+import { EmptyState, Icon, PageHeader, Pagination, Spinner, StatusBadge } from '../components/ui'
 import { useAuth } from '../context/AuthContext'
-import { invoiceLabel } from '../utils/format'
+import { useConfirm } from '../hooks/useConfirm'
+import { useDebouncedValue } from '../hooks/useDebouncedValue'
+import { invoiceLabel, formatDate } from '../utils/format'
+
+const PAGE_SIZE = 25
 
 function money(value) { return `₹${Number(value || 0).toLocaleString('en-IN', { minimumFractionDigits: 2 })}` }
-
-const STATE_BADGE = {
-  DRAFT: 'type-chip',
-  POSTED: 'tax-chip',
-  CANCELLED: 'state-cancelled',
-}
 
 export default function InvoicesPage() {
   const { user } = useAuth()
   const location = useLocation()
+  const toast = useToast()
+  const confirm = useConfirm()
   const [invoices, setInvoices] = useState([])
   const [searchInput, setSearchInput] = useState('')
-  const [search, setSearch] = useState('')
+  const search = useDebouncedValue(searchInput.trim(), 300)
   const [stateFilter, setStateFilter] = useState('')
   const [paymentFilter, setPaymentFilter] = useState('')
   const [fromFilter, setFromFilter] = useState('')
   const [toFilter, setToFilter] = useState('')
   const [page, setPage] = useState(1)
   const [total, setTotal] = useState(0)
-  const [hasNext, setHasNext] = useState(false)
-  const [hasPrevious, setHasPrevious] = useState(false)
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
-  const [success, setSuccess] = useState('')
-  const [draftToDelete, setDraftToDelete] = useState(null)
-  const [deleting, setDeleting] = useState(false)
   const [selectedIds, setSelectedIds] = useState([])
   const [summaryOpen, setSummaryOpen] = useState(false)
   const latestLoad = useRef(0)
 
   useEffect(() => {
     if (location.state?.successMessage) {
-      setSuccess(location.state.successMessage)
+      toast.success(location.state.successMessage)
       window.history.replaceState({}, document.title)
     }
+  // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [location.state])
 
   useEffect(() => {
-    const trimmed = searchInput.trim()
-    if (trimmed === search) return
-    const handle = setTimeout(() => {
-      setSearch(trimmed)
-      setPage(1)
-    }, 250)
-    return () => clearTimeout(handle)
-  }, [searchInput, search])
-
-  useEffect(() => {
     const requestId = ++latestLoad.current
-    setBusy(true); setError(''); setSuccess('')
+    setBusy(true); setError('')
     fetchInvoices({
       page,
       search,
@@ -70,8 +58,6 @@ export default function InvoicesPage() {
         if (requestId !== latestLoad.current) return
         setInvoices(data.results || [])
         setTotal(data.count || 0)
-        setHasNext(Boolean(data.next))
-        setHasPrevious(Boolean(data.previous))
       })
       .catch((err) => {
         if (requestId !== latestLoad.current) return
@@ -85,7 +71,7 @@ export default function InvoicesPage() {
     try {
       await printInvoicePdf(id, { copy, invoiceNumber })
     } catch (err) {
-      setError(apiErrorMessage(err))
+      toast.error(apiErrorMessage(err))
     }
   }
 
@@ -112,80 +98,76 @@ export default function InvoicesPage() {
   const isAdmin = user?.role === 'admin' || user?.normalized_role === 'admin'
   const canDeleteDraft = (inv) => inv.state === 'DRAFT' && (isAdmin || !inv.created_by || inv.created_by === user?.id)
 
-  async function handleConfirmDeleteDraft() {
-    if (!draftToDelete) return
-    setDeleting(true)
-    setError('')
+  async function handleDeleteDraft(invoice) {
+    const ok = await confirm({
+      title: 'Delete draft invoice?',
+      body: 'This will permanently remove this draft invoice and its line items. This action cannot be undone.',
+      tone: 'danger',
+      confirmLabel: 'Yes, delete',
+    })
+    if (!ok) return
     try {
-      await deleteDraftInvoice(draftToDelete.id)
-      setInvoices((prev) => prev.filter((inv) => inv.id !== draftToDelete.id))
+      await deleteDraftInvoice(invoice.id)
+      setInvoices((prev) => prev.filter((inv) => inv.id !== invoice.id))
       setTotal((prev) => Math.max(0, prev - 1))
-      setSelectedIds((prev) => prev.filter((id) => id !== draftToDelete.id))
-      setSuccess(`Draft invoice ${invoiceLabel(draftToDelete)} deleted successfully.`)
-      setDraftToDelete(null)
+      setSelectedIds((prev) => prev.filter((id) => id !== invoice.id))
+      toast.success(`Draft invoice ${invoiceLabel(invoice)} deleted successfully.`)
     } catch (err) {
-      setError(apiErrorMessage(err))
-      setDraftToDelete(null)
-    } finally {
-      setDeleting(false)
+      toast.error(apiErrorMessage(err))
     }
   }
 
-  const totalPages = Math.max(1, Math.ceil(total / 25))
   const filtersActive = search || stateFilter || paymentFilter || fromFilter || toFilter
+  const summaryHint = selectedIds.length === 0 ? 'Select one or more posted invoices to build an item-wise summary.' : undefined
 
   return <section className="page-section">
-    <header className="page-header">
-      <div>
-        <p className="eyebrow">Billing / sales history</p>
-        <h1>Invoices</h1>
-        <p className="page-subtitle">Sales invoices with payment status and stock effect history.</p>
-      </div>
-      <div style={{ display: 'flex', gap: '10px', alignItems: 'center' }}>
+    <PageHeader
+      eyebrow="Billing / sales history"
+      title="Invoices"
+      subtitle="Sales invoices with payment status and stock effect history."
+      actions={<>
         <button
           type="button"
-          className="primary-button"
-          style={selectedIds.length === 0 ? { opacity: 0.6, cursor: 'not-allowed', background: '#53685c' } : {}}
+          className="btn btn-secondary"
           disabled={selectedIds.length === 0}
+          title={summaryHint}
           onClick={() => setSummaryOpen(true)}
         >
-          {selectedIds.length > 0 ? `Item-wise Summary (${selectedIds.length})` : 'Item-wise Summary'}
+          <Icon name="file" /> {selectedIds.length > 0 ? `Item-wise Summary (${selectedIds.length})` : 'Item-wise Summary'}
         </button>
-        <Link className="primary-button" to="/invoices/new">New invoice</Link>
-      </div>
-    </header>
-    <StatusMessage type={error ? 'error' : 'success'}>{error || success}</StatusMessage>
+        <Link className="btn btn-primary" to="/invoices/new"><Icon name="plus" /> New invoice</Link>
+      </>}
+    />
+    <StatusMessage type="error">{error}</StatusMessage>
 
     <div className="table-frame">
-      <div className="table-meta">
-        <div style={{ display: 'flex', alignItems: 'center', gap: '14px', flexWrap: 'wrap' }}>
-          <span>{busy ? 'Loading invoices...' : `${total} invoice${total === 1 ? '' : 's'}`}</span>
-          {selectedIds.length > 0 && (
-            <span style={{ fontSize: '12px', color: '#1e4832', fontWeight: 600 }}>
-              Selected: {selectedIds.length} invoice{selectedIds.length === 1 ? '' : 's'}
-              <button
-                type="button"
-                className="text-button"
-                style={{ marginLeft: '8px' }}
-                onClick={() => setSelectedIds([])}
-                aria-label="Clear selected invoices"
-              >
-                Clear
-              </button>
-            </span>
-          )}
-        </div>
-        <div className="filter-row">
-          <label className="filter-field">Search<input value={searchInput} onChange={(e) => setSearchInput(e.target.value)} placeholder="Invoice no, customer" aria-label="Search invoices" /></label>
+      <div className="list-toolbar">
+        <div className="list-filters">
+          <label className="filter-field">Search<input type="search" value={searchInput} onChange={(e) => { setSearchInput(e.target.value); setPage(1) }} placeholder="Invoice no, customer" aria-label="Search invoices" /></label>
           <label className="filter-field">Status<select value={stateFilter} onChange={(e) => { setStateFilter(e.target.value); setPage(1) }} aria-label="Filter by status"><option value="">All</option><option value="POSTED">Posted</option><option value="DRAFT">Draft</option><option value="CANCELLED">Cancelled</option></select></label>
           <label className="filter-field">Payment<select value={paymentFilter} onChange={(e) => { setPaymentFilter(e.target.value); setPage(1) }} aria-label="Filter by payment type"><option value="">All</option><option value="cash">Cash</option><option value="credit">Credit</option></select></label>
           <label className="filter-field">From<input type="date" value={fromFilter} onChange={(e) => { setFromFilter(e.target.value); setPage(1) }} aria-label="From date" /></label>
           <label className="filter-field">To<input type="date" value={toFilter} onChange={(e) => { setToFilter(e.target.value); setPage(1) }} aria-label="To date" /></label>
         </div>
+        <div className="list-summary">
+          <span>{busy ? 'Loading invoices...' : `${total} invoice${total === 1 ? '' : 's'}`}</span>
+          {selectedIds.length > 0 && (
+            <span className="selection-note">
+              Selected: {selectedIds.length} invoice{selectedIds.length === 1 ? '' : 's'}
+              <button type="button" className="btn btn-link btn-sm" onClick={() => setSelectedIds([])} aria-label="Clear selected invoices">Clear</button>
+            </span>
+          )}
+        </div>
       </div>
-      {busy ? <div className="empty-state">Loading invoices...</div> : invoices.length === 0 ? <div className="empty-state">{filtersActive ? 'No invoices match your filters.' : 'No invoices yet. Create your first sale.'}</div> : <div className="table-scroll"><table>
+      {busy ? <div className="empty-state"><Spinner label="Loading invoices..." /></div> : invoices.length === 0 ? (
+        <EmptyState
+          icon="receipt"
+          title={filtersActive ? 'No invoices match your filters.' : 'No invoices yet. Create your first sale.'}
+          action={!filtersActive && <Link className="btn btn-primary btn-sm" to="/invoices/new"><Icon name="plus" /> New invoice</Link>}
+        />
+      ) : <div className="table-scroll"><table className="invoice-list-table">
         <thead><tr>
-          <th style={{ width: '40px', textAlign: 'center' }}>
+          <th className="col-check">
             <input
               type="checkbox"
               aria-label="Select all posted invoices on page"
@@ -194,10 +176,10 @@ export default function InvoicesPage() {
               disabled={postedInvoicesOnPage.length === 0}
             />
           </th>
-          <th>Invoice</th><th>Date</th><th>Customer</th><th>Payment</th><th>Payment status</th><th>Total</th><th>State</th><th aria-label="Actions" />
+          <th>Invoice</th><th>Date</th><th>Customer</th><th>Payment</th><th>Payment status</th><th className="col-amount">Total</th><th>State</th><th><span className="sr-only">Actions</span></th>
         </tr></thead>
         <tbody>{invoices.map((invoice) => <tr key={invoice.id} className={invoice.state === 'CANCELLED' ? 'archived-row' : ''}>
-          <td style={{ textAlign: 'center' }}>
+          <td className="col-check">
             <input
               type="checkbox"
               aria-label={`Select invoice ${invoiceLabel(invoice)}`}
@@ -207,123 +189,66 @@ export default function InvoicesPage() {
               title={invoice.state !== 'POSTED' ? 'Only posted invoices can be selected for item summary' : ''}
             />
           </td>
-          <td>
+          <td className="col-nowrap">
             <Link
-              className="text-button"
+              className="btn btn-link btn-sm"
               to={invoice.state === 'DRAFT' ? `/invoices/new?edit=${invoice.id}` : `/invoices/${invoice.id}`}
             >
               <strong>{invoiceLabel(invoice)}</strong>
             </Link>
           </td>
-          <td>{invoice.invoice_date}</td>
-          <td>{invoice.customer_name || 'Walk-in'}</td>
+          <td className="col-nowrap">{formatDate(invoice.invoice_date)}</td>
+          <td className="col-customer">{invoice.customer_name || 'Walk-in'}</td>
           <td><span className="type-chip">{invoice.payment_type}</span></td>
-          <td><span className={invoice.payment_status === 'paid' ? 'tax-chip' : 'balance due'}>{invoice.payment_status}</span></td>
-          <td><strong>{money(invoice.total_amount)}</strong></td>
-          <td><span className={STATE_BADGE[invoice.state] || 'type-chip'}>{invoice.state}</span></td>
+          <td><StatusBadge status={invoice.payment_status} /></td>
+          <td className="col-amount col-nowrap"><strong>{money(invoice.total_amount)}</strong></td>
+          <td><StatusBadge status={invoice.state} /></td>
           <td>
-            <div style={{ display: 'flex', gap: '8px', alignItems: 'center', flexWrap: 'wrap' }}>
+            <div className="row-actions">
               {invoice.state === 'DRAFT' ? (
                 <>
                   <Link
-                    className="text-button"
+                    className="btn btn-link btn-sm"
                     to={`/invoices/new?edit=${invoice.id}`}
                     aria-label={`View / Edit draft invoice ${invoiceLabel(invoice)}`}
                   >
-                    View / Edit
+                    <Icon name="edit" size={14} /> View / Edit
                   </Link>
                   {canDeleteDraft(invoice) && (
                     <button
                       type="button"
-                      className="text-button"
-                      style={{ color: 'var(--red)' }}
-                      onClick={() => { setError(''); setSuccess(''); setDraftToDelete(invoice) }}
+                      className="btn btn-link btn-sm btn-link-danger"
+                      onClick={() => handleDeleteDraft(invoice)}
                       aria-label={`Delete draft invoice ${invoiceLabel(invoice)}`}
                     >
-                      Delete Draft
+                      <Icon name="trash" size={14} /> Delete Draft
                     </button>
                   )}
                 </>
               ) : (
-                <Link className="text-button" to={`/invoices/${invoice.id}`}>View</Link>
+                <Link className="btn btn-link btn-sm" to={`/invoices/${invoice.id}`}><Icon name="eye" size={14} /> View</Link>
               )}
-              {invoice.state === 'POSTED' && <>
-                <button className="text-button" onClick={() => handlePrint(invoice.id, 'original', invoice.invoice_number)} aria-label={`Print original invoice ${invoiceLabel(invoice)}`}>Original</button>
-                <button className="text-button" onClick={() => handlePrint(invoice.id, 'duplicate', invoice.invoice_number)} aria-label={`Print duplicate invoice ${invoiceLabel(invoice)}`}>Duplicate</button>
-                <button className="text-button" onClick={() => handlePrint(invoice.id, 'reprint', invoice.invoice_number)} aria-label={`Print reprint invoice ${invoiceLabel(invoice)}`}>Reprint</button>
-              </>}
+              {invoice.state === 'POSTED' && (
+                <span className="print-group" role="group" aria-label={`Print invoice ${invoiceLabel(invoice)}`}>
+                  <Icon name="print" size={14} />
+                  <button type="button" className="btn btn-link btn-sm" onClick={() => handlePrint(invoice.id, 'original', invoice.invoice_number)} aria-label={`Print original invoice ${invoiceLabel(invoice)}`}>Original</button>
+                  <button type="button" className="btn btn-link btn-sm" onClick={() => handlePrint(invoice.id, 'duplicate', invoice.invoice_number)} aria-label={`Print duplicate invoice ${invoiceLabel(invoice)}`}>Duplicate</button>
+                  <button type="button" className="btn btn-link btn-sm" onClick={() => handlePrint(invoice.id, 'reprint', invoice.invoice_number)} aria-label={`Print reprint invoice ${invoiceLabel(invoice)}`}>Reprint</button>
+                </span>
+              )}
               {invoice.state === 'CANCELLED' && invoice.replacement_invoice && (
-                <Link className="text-button" to={`/invoices/${invoice.replacement_invoice}`} aria-label={`View replacement for invoice ${invoiceLabel(invoice)}`}>Replacement →</Link>
+                <Link className="btn btn-link btn-sm" to={`/invoices/${invoice.replacement_invoice}`} aria-label={`View replacement for invoice ${invoiceLabel(invoice)}`}>Replacement →</Link>
               )}
               {invoice.amended_from_invoice && (
-                <Link className="text-button" to={`/invoices/${invoice.amended_from_invoice}`} aria-label={`View original invoice for ${invoiceLabel(invoice)}`}>← Original</Link>
+                <Link className="btn btn-link btn-sm" to={`/invoices/${invoice.amended_from_invoice}`} aria-label={`View original invoice for ${invoiceLabel(invoice)}`}>← Original</Link>
               )}
             </div>
           </td>
         </tr>)}</tbody>
-
       </table></div>}
-      <div className="table-meta pager" role="navigation" aria-label="Invoice pagination">
-        <button className="pager-button" onClick={() => setPage((c) => Math.max(1, c - 1))} disabled={!hasPrevious || busy}>← Previous</button>
-        <span>Page {page} of {totalPages}{total > 0 ? ` · ${total} invoices` : ''}</span>
-        <button className="pager-button" onClick={() => setPage((c) => c + 1)} disabled={!hasNext || busy}>Next →</button>
-      </div>
+      <Pagination page={page} count={total} pageSize={PAGE_SIZE} onPageChange={(n) => { if (!busy) setPage(n) }} />
     </div>
     {!user && <div className="empty-state">Session expired.</div>}
-
-    {draftToDelete && (
-      <div
-        className="modal-backdrop"
-        role="dialog"
-        aria-modal="true"
-        aria-labelledby="delete-draft-title"
-        style={{
-          position: 'fixed',
-          inset: 0,
-          backgroundColor: 'rgba(0,0,0,0.5)',
-          display: 'flex',
-          alignItems: 'center',
-          justifyContent: 'center',
-          zIndex: 1000,
-        }}
-      >
-        <div
-          className="modal-content"
-          style={{
-            backgroundColor: 'white',
-            borderRadius: '8px',
-            padding: '1.5rem',
-            maxWidth: '450px',
-            width: '90%',
-            boxShadow: '0 20px 25px -5px rgba(0,0,0,0.2)',
-          }}
-        >
-          <h3 id="delete-draft-title" style={{ marginTop: 0, color: '#111827' }}>Delete Draft Invoice?</h3>
-          <p style={{ color: '#4b5563', lineHeight: 1.5 }}>
-            This will permanently remove this draft invoice and its line items. This action cannot be undone.
-          </p>
-          <div style={{ display: 'flex', justifyContent: 'flex-end', gap: '0.75rem', marginTop: '1.5rem' }}>
-            <button
-              type="button"
-              className="quiet-button"
-              onClick={() => setDraftToDelete(null)}
-              disabled={deleting}
-            >
-              Cancel
-            </button>
-            <button
-              type="button"
-              className="primary-button"
-              style={{ background: 'var(--red)' }}
-              onClick={handleConfirmDeleteDraft}
-              disabled={deleting}
-            >
-              {deleting ? 'Deleting...' : 'Delete Draft'}
-            </button>
-          </div>
-        </div>
-      </div>
-    )}
 
     <InvoiceItemSummaryModal
       isOpen={summaryOpen}

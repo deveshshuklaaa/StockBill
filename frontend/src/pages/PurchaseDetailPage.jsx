@@ -3,11 +3,15 @@ import { Link, useNavigate, useParams } from 'react-router-dom'
 import api, { apiErrorMessage, apiForbiddenMessage } from '../api/client'
 import { deletePurchase, fetchPurchase } from '../api/purchases'
 import StatusMessage from '../components/StatusMessage'
+import { useToast } from '../components/Toast'
+import { Field, Icon, Spinner, StatusBadge } from '../components/ui'
 import { useAuth } from '../context/AuthContext'
-import { formatQuantity } from '../utils/format'
+import { useConfirm } from '../hooks/useConfirm'
+import { formatQuantity, formatDate } from '../utils/format'
 
 function money(value) { return `₹${Number(value || 0).toLocaleString('en-IN', { minimumFractionDigits: 2 })}` }
 
+// 2026-09-12 -> 12-09-2026
 export default function PurchaseDetailPage() {
   const { id } = useParams()
   const navigate = useNavigate()
@@ -17,8 +21,10 @@ export default function PurchaseDetailPage() {
   const [error, setError] = useState('')
   const [busy, setBusy] = useState(false)
   const [showCancel, setShowCancel] = useState(false)
-  const [showDelete, setShowDelete] = useState(false)
   const [reason, setReason] = useState('')
+  const [reasonError, setReasonError] = useState('')
+  const toast = useToast()
+  const confirm = useConfirm()
 
   function load() {
     fetchPurchase(id)
@@ -33,70 +39,77 @@ export default function PurchaseDetailPage() {
     try {
       const { data } = await api.post(`/purchase-invoices/${id}/post/`)
       setPurchase(data)
+      toast.success('Purchase posted and stock received.')
     } catch (err) {
-      setError(apiForbiddenMessage(err, 'post purchases', 'posting purchase'))
+      const message = apiForbiddenMessage(err, 'post purchases', 'posting purchase')
+      setError(message)
+      toast.error(message)
     } finally { setBusy(false) }
   }
 
   async function cancel() {
-    if (!reason.trim()) { setError('Enter a cancellation reason.'); return }
+    if (!reason.trim()) { setReasonError('Enter a cancellation reason.'); return }
+    setReasonError('')
     setBusy(true); setError('')
     try {
       const { data } = await api.post(`/purchase-invoices/${id}/cancel/`, { reason: reason.trim() })
       setPurchase(data)
       setShowCancel(false)
+      toast.success('Purchase cancelled and stock reversed.')
     } catch (err) {
-      setError(apiForbiddenMessage(err, 'cancel purchases', 'cancelling purchase'))
+      const message = apiForbiddenMessage(err, 'cancel purchases', 'cancelling purchase')
+      setError(message)
+      toast.error(message)
     } finally { setBusy(false) }
   }
 
   async function handleDeleteDraft() {
+    const ok = await confirm({
+      title: 'Delete draft purchase?',
+      body: `This will permanently remove draft purchase ${purchase.purchase_number || `#${purchase.id}`}. This action cannot be undone.`,
+      tone: 'danger',
+      confirmLabel: 'Yes, delete',
+    })
+    if (!ok) return
     setBusy(true); setError('')
     try {
       await deletePurchase(id)
+      toast.success('Draft purchase deleted.')
       navigate('/purchases')
     } catch (err) {
-      setError(apiErrorMessage(err))
-      setShowDelete(false)
+      toast.error(apiErrorMessage(err))
     } finally { setBusy(false) }
   }
 
-  if (error && !purchase) return <section className="page-section"><StatusMessage>{error}</StatusMessage><Link className="quiet-button" to="/purchases">Back to purchases</Link></section>
-  if (!purchase) return <section className="page-section"><div className="empty-state">Loading purchase...</div></section>
+  if (error && !purchase) return <section className="page-section"><StatusMessage>{error}</StatusMessage><Link className="btn btn-ghost" to="/purchases"><Icon name="arrow-left" /> Back to purchases</Link></section>
+  if (!purchase) return <section className="page-section"><div className="empty-state"><Spinner label="Loading purchase..." /></div></section>
 
   const isDraft = purchase.state === 'DRAFT'
   const isPosted = purchase.state === 'POSTED'
 
   return <section className="page-section invoice-detail-page">
-    <header className="detail-toolbar">
-      <Link className="quiet-button" to="/purchases">← Purchases</Link>
+    <div className="detail-toolbar">
+      <Link className="btn btn-ghost" to="/purchases"><Icon name="arrow-left" /> Purchases</Link>
       {isAdmin && purchase.state !== 'CANCELLED' && <div className="detail-actions">
         {isDraft && <>
-          <Link className="quiet-button" to={`/purchases/new?edit=${purchase.id}`}>Edit Draft</Link>
-          <button className="quiet-button" style={{ color: 'var(--red)' }} onClick={() => setShowDelete(true)} disabled={busy}>Delete Draft</button>
-          <button className="primary-button" onClick={post} disabled={busy}>{busy ? 'Receiving...' : 'Post & receive stock'}</button>
+          <Link className="btn btn-secondary" to={`/purchases/new?edit=${purchase.id}`}><Icon name="edit" /> Edit Draft</Link>
+          <button type="button" className="btn btn-danger" onClick={handleDeleteDraft} disabled={busy}><Icon name="trash" /> Delete Draft</button>
+          <button type="button" className="btn btn-primary" onClick={post} disabled={busy} aria-busy={busy || undefined}><Icon name="check" /> {busy ? 'Receiving...' : 'Post & receive stock'}</button>
         </>}
-        {isPosted && <button className="quiet-button" style={{ color: 'var(--red)' }} onClick={() => setShowCancel(true)} disabled={busy}>Cancel purchase</button>}
+        {isPosted && <button type="button" className="btn btn-danger" onClick={() => setShowCancel(true)} disabled={busy}><Icon name="x" /> Cancel purchase</button>}
       </div>}
-    </header>
+    </div>
     <StatusMessage>{error}</StatusMessage>
-
-    {showDelete && <div className="record-form">
-      <div className="form-heading"><div><p className="eyebrow">Delete Draft</p><h2>Delete draft purchase {purchase.purchase_number || `#${purchase.id}`}</h2></div></div>
-      <p className="field-help" style={{ marginBottom: 10 }}>This will permanently remove the draft purchase. This action cannot be undone.</p>
-      <div className="form-actions">
-        <button type="button" className="quiet-button" onClick={() => setShowDelete(false)} disabled={busy}>Cancel</button>
-        <button type="button" className="primary-button" style={{ background: 'var(--red)' }} onClick={handleDeleteDraft} disabled={busy}>{busy ? 'Deleting...' : 'Delete draft'}</button>
-      </div>
-    </div>}
 
     {showCancel && <div className="record-form">
       <div className="form-heading"><div><p className="eyebrow">Cancellation</p><h2>Cancel purchase {purchase.purchase_number}</h2></div></div>
-      <p className="field-help" style={{ marginBottom: 10 }}>Cancellation reverses stock with compensating ledger movements. It is blocked if the goods have already been sold.</p>
-      <label className="filter-field" style={{ display: 'block' }}>Reason<textarea style={{ display: 'block', width: '100%', marginTop: 6, border: '1px solid #cbd5cd', padding: '10px 11px', fontFamily: 'inherit', resize: 'vertical' }} rows={2} value={reason} onChange={(e) => setReason(e.target.value)} placeholder="Why is this purchase being cancelled?" /></label>
+      <p className="field-help mb-4">Cancellation reverses stock with compensating ledger movements. It is blocked if the goods have already been sold.</p>
+      <Field label="Reason" required error={reasonError} className="reason-field">
+        <textarea rows={2} value={reason} onChange={(e) => { setReason(e.target.value); if (reasonError) setReasonError('') }} placeholder="Why is this purchase being cancelled?" />
+      </Field>
       <div className="form-actions">
-        <button type="button" className="quiet-button" onClick={() => setShowCancel(false)}>Keep purchase</button>
-        <button type="button" className="primary-button" style={{ background: 'var(--red)' }} onClick={cancel} disabled={busy}>Cancel purchase</button>
+        <button type="button" className="btn btn-ghost" onClick={() => { setShowCancel(false); setReasonError('') }}>Keep purchase</button>
+        <button type="button" className="btn btn-danger" onClick={cancel} disabled={busy} aria-busy={busy || undefined}>Cancel purchase</button>
       </div>
     </div>}
 
@@ -105,12 +118,12 @@ export default function PurchaseDetailPage() {
         <div>
           <p className="eyebrow">Purchase</p>
           <h1>{purchase.purchase_number || `Draft #${purchase.id}`}</h1>
-          <p>{purchase.invoice_date}{purchase.posted_at ? ` · posted ${String(purchase.posted_at).slice(0, 10)}` : ''}</p>
+          <p>{formatDate(purchase.invoice_date)}{purchase.posted_at ? ` · posted ${String(purchase.posted_at).slice(0, 10)}` : ''}</p>
         </div>
         <div className="detail-status">
-          <span>{purchase.state}</span>
-          <strong>{purchase.tax_mode} tax</strong><br />
-          <span>Supplier: {purchase.supplier_name}</span>
+          <StatusBadge status={purchase.state} />
+          <strong>{purchase.tax_mode} tax</strong>
+          <span className="detail-status-line">Supplier: {purchase.supplier_name}</span>
         </div>
       </div>
       <div className="detail-parties">
@@ -118,7 +131,7 @@ export default function PurchaseDetailPage() {
           <span>Supplier</span>
           {/* Show the snapshot the document was created with; the link goes
               to the live master record for two-way navigation. */}
-          <strong><Link className="text-button" to={`/suppliers/${purchase.supplier}`}>{purchase.supplier_name_snapshot || purchase.supplier_name}</Link></strong>
+          <strong><Link className="btn btn-link btn-sm" to={`/suppliers/${purchase.supplier}`}>{purchase.supplier_name_snapshot || purchase.supplier_name}</Link></strong>
           <span>{purchase.supplier_gstin_snapshot || 'Unregistered'}</span>
           <span>{purchase.supplier_state_snapshot}{purchase.supplier_state_code_snapshot ? ` (${purchase.supplier_state_code_snapshot})` : ''}</span>
         </div>
@@ -126,10 +139,10 @@ export default function PurchaseDetailPage() {
           <span>Supplier bill</span>
           <strong>{purchase.supplier_invoice_no || '—'}</strong>
           <span>Warehouse: {purchase.warehouse_name}</span>
-          {purchase.cancellation_reason && <span style={{ color: 'var(--red)' }}>Cancelled: {purchase.cancellation_reason}</span>}
+          {purchase.cancellation_reason && <span className="text-danger">Cancelled: {purchase.cancellation_reason}</span>}
         </div>
       </div>
-      <table className="detail-table">
+      <div className="detail-table-scroll"><table className="detail-table">
         <thead><tr><th>Item</th><th>Qty</th><th>Base qty</th><th>Rate</th><th>Disc</th><th>Taxable</th><th>GST</th><th>Total</th><th>Cost/pc</th></tr></thead>
         <tbody>{(purchase.line_items || []).map((line) => <tr key={line.id}>
           <td><strong>{line.product_name_snapshot}</strong><small>HSN: {line.hsn_sac_snapshot || '-'}{line.sku_snapshot ? ` · ${line.sku_snapshot}` : ''}</small></td>
@@ -142,7 +155,7 @@ export default function PurchaseDetailPage() {
           <td>{money(line.line_total)}</td>
           <td><strong>{money(line.unit_cost_snapshot)}</strong></td>
         </tr>)}</tbody>
-      </table>
+      </table></div>
       <div className="detail-total">
         <span>Taxable {money(purchase.taxable_total)} · GST {money(Number(purchase.cgst_total) + Number(purchase.sgst_total) + Number(purchase.igst_total))}</span>
         <strong>{money(purchase.total_amount)}</strong>

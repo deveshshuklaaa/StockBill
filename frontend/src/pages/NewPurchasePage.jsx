@@ -12,10 +12,12 @@ import {
 } from '../api/purchases'
 import { fetchActiveSuppliers, fetchSupplierPricing } from '../api/suppliers'
 import StatusMessage from '../components/StatusMessage'
+import { Field, Icon, PageHeader, Spinner } from '../components/ui'
 import UnsavedChangesDialog from '../components/UnsavedChangesDialog'
 import { useUnsavedChanges } from '../hooks/useUnsavedChanges'
 import { formatNetWeight, formatStockWithBoxes, masterBoxSize } from '../utils/format'
 import { sortProductsByMrpForSameName } from '../utils/productSearch'
+import { dateNotFuture, nonNegativeNumber, positiveNumber } from '../utils/validators'
 
 function money(value) { return `₹${Number(value || 0).toLocaleString('en-IN', { minimumFractionDigits: 2 })}` }
 
@@ -107,6 +109,9 @@ export default function NewPurchasePage() {
   const toast = useToast()
   // Blocking errors: prominent toast first, inline message kept as a fallback.
   function showError(message) { setError(message); toast.error(message) }
+  const [fieldErrors, setFieldErrors] = useState({})
+  // Per-line errors keyed `${lineKey}:qty|rate`.
+  const [lineErrors, setLineErrors] = useState({})
   const [loading, setLoading] = useState(true)
   const [saving, setSaving] = useState(false)
   const [posting, setPosting] = useState(false)
@@ -452,15 +457,64 @@ export default function NewPurchasePage() {
     setSupplierSearch('')
   }
 
+  function dateProblem(value) {
+    if (!value) return 'Enter the purchase date.'
+    // Defaults to today's date; only a date the user picked can be "in the future".
+    return value === today() ? '' : (dateNotFuture(value) || '')
+  }
+
+  function lineProblem(line, field) {
+    if (field === 'qty') return positiveNumber(line.quantity) || (line.quantity === '' ? 'Enter a quantity' : '')
+    if (line.rate === '' || line.rate == null) return 'Enter the purchase rate'
+    return nonNegativeNumber(line.rate) || ''
+  }
+
+  function setLineProblem(key, field, message) {
+    setLineErrors((current) => {
+      const id = `${key}:${field}`
+      if ((current[id] || '') === message) return current
+      const next = { ...current }
+      if (message) next[id] = message
+      else delete next[id]
+      return next
+    })
+  }
+
   function validate() {
     if (!supplier?.id) return 'Select a supplier before saving.'
     if (!warehouseId) return 'Select a receiving warehouse.'
+    const dateMessage = dateProblem(invoiceDate)
+    if (dateMessage) return dateMessage
     if (!lines.length) return 'Add at least one product line.'
     for (const line of lines) {
       if (!(Number(line.quantity) > 0)) return `Quantity for ${line.productData.name} must be positive.`
       if (!(Number(line.rate) >= 0) || line.rate === '') return `Enter the purchase rate for ${line.productData.name}.`
     }
     return ''
+  }
+
+  // Marks every failing field and returns the element to focus first.
+  function markInvalidFields() {
+    const next = {}
+    let focusId = null
+    if (!supplier?.id) { next.supplier = 'Select a supplier'; focusId = focusId || 'supplier-search' }
+    if (!dateProblem(invoiceDate)) { /* ok */ } else { next.date = dateProblem(invoiceDate); focusId = focusId || 'purchase-date' }
+    if (!warehouseId) { next.warehouse = 'Select a receiving warehouse'; focusId = focusId || 'purchase-warehouse' }
+    setFieldErrors(next)
+    const nextLines = {}
+    let focusLine = null
+    lines.forEach((line) => {
+      ;['qty', 'rate'].forEach((field) => {
+        const message = lineProblem(line, field)
+        if (message) {
+          nextLines[`${line.key}:${field}`] = message
+          if (!focusLine) focusLine = { key: line.key, field }
+        }
+      })
+    })
+    setLineErrors(nextLines)
+    if (focusId) document.getElementById(focusId)?.focus()
+    else if (focusLine) rowRefs.current[focusLine.key]?.[focusLine.field]?.focus()
   }
 
   const isDirty = useMemo(() => {
@@ -557,7 +611,8 @@ export default function NewPurchasePage() {
 
   async function submit(post) {
     const problem = validate()
-    if (problem) { showError(problem); return }
+    if (problem) { markInvalidFields(); showError(problem); return }
+    setFieldErrors({}); setLineErrors({})
     if (post) { setPosting(true) } else { setSaving(true) }
     setError('')
     try {
@@ -585,8 +640,10 @@ export default function NewPurchasePage() {
         setIsSubmitted(true)
         if (post) {
           const posted = await postPurchase(editDraftId)
+          toast.success('Purchase posted and stock received.')
           navigate(`/purchases/${posted.id || editDraftId}`)
         } else {
+          toast.success('Draft changes saved.')
           navigate(`/purchases/${editDraftId}`)
         }
       } else {
@@ -597,6 +654,7 @@ export default function NewPurchasePage() {
         })
         isSubmittedRef.current = true
         setIsSubmitted(true)
+        toast.success(post ? 'Purchase posted and stock received.' : 'Draft purchase saved.')
         navigate(`/purchases/${data.id}`)
       }
     } catch (err) {
@@ -612,21 +670,17 @@ export default function NewPurchasePage() {
     }
   }
 
-  if (loading) return <section className="page-section"><div className="empty-state">Loading purchase workspace...</div></section>
+  if (loading) return <section className="page-section"><div className="empty-state"><Spinner label="Loading purchase workspace..." /></div></section>
 
   return <section className="page-section invoice-page">
-    <header className="page-header invoice-header">
-      <div>
-        <p className="eyebrow">Purchasing / goods inward</p>
-        <h1>{isEditMode ? 'Edit draft purchase' : 'New purchase'}</h1>
-        <p className="page-subtitle">
-          {isEditMode
-            ? <>Editing draft purchase <strong>#{editDraftId}</strong> · Next number on posting: <strong>{nextNumber || '—'}</strong></>
-            : <>Next number on posting: <strong>{nextNumber || '—'}</strong></>}
-        </p>
-      </div>
-      <Link className="quiet-button" to="/purchases">Back to purchases</Link>
-    </header>
+    <PageHeader
+      eyebrow="Purchasing / goods inward"
+      title={isEditMode ? 'Edit draft purchase' : 'New purchase'}
+      subtitle={isEditMode
+        ? <>Editing draft purchase <strong>#{editDraftId}</strong> · Next number on posting: <strong>{nextNumber || '—'}</strong></>
+        : <>Next number on posting: <strong>{nextNumber || '—'}</strong></>}
+      actions={<Link className="btn btn-ghost" to="/purchases"><Icon name="arrow-left" /> Back to purchases</Link>}
+    />
     <StatusMessage>{error}</StatusMessage>
 
 
@@ -634,8 +688,9 @@ export default function NewPurchasePage() {
       <div className="invoice-workspace">
         <section className="invoice-card customer-card">
           <div className="section-kicker">01 / Supplier</div>
+          <label className="ui-field-label" htmlFor="supplier-search">Supplier <span className="field-required" aria-hidden="true">*</span><span className="sr-only"> required</span></label>
           <div className="customer-picker">
-            <input value={supplier?.id ? supplier.name : supplierSearch} onChange={(event) => { setSupplierSearch(event.target.value); if (supplier?.id) setSupplier(null) }} placeholder="Search active suppliers by name, GSTIN, or phone..." aria-label="Search supplier" />
+            <input id="supplier-search" aria-invalid={fieldErrors.supplier ? 'true' : undefined} value={supplier?.id ? supplier.name : supplierSearch} onChange={(event) => { setSupplierSearch(event.target.value); if (supplier?.id) setSupplier(null); if (fieldErrors.supplier) setFieldErrors((c) => ({ ...c, supplier: '' })) }} placeholder="Search active suppliers by name, GSTIN, or phone..." aria-label="Search supplier" />
             {supplierSearch && !supplier?.id && <div className="suggestion-list">
               {supplierBusy && !supplierResults.length && <div className="suggestion-empty">Searching...</div>}
               {supplierResults.map((item) => <button type="button" key={item.id} onClick={() => chooseSupplier(item)}>
@@ -645,6 +700,7 @@ export default function NewPurchasePage() {
               {!supplierBusy && !supplierResults.length && <div className="suggestion-empty">No active supplier matches. Archived suppliers cannot receive purchases.</div>}
             </div>}
           </div>
+          {fieldErrors.supplier && <span className="field-error" role="alert">{fieldErrors.supplier}</span>}
           {supplier?.id && <div className="customer-context">
             <strong>{supplier.name}</strong>
             <span>{supplier.gstin || 'Unregistered'}</span>
@@ -656,13 +712,23 @@ export default function NewPurchasePage() {
           <div className="section-heading">
             <div><div className="section-kicker">02 / Document</div><h2>Bill details</h2></div>
           </div>
-          <div className="form-grid" style={{ gridTemplateColumns: 'repeat(2, minmax(0, 1fr))' }}>
-            <label>Purchase date<input type="date" value={invoiceDate} onChange={(e) => setInvoiceDate(e.target.value)} required /></label>
-            <label>Supplier bill no<input value={supplierInvoiceNo} onChange={(e) => setSupplierInvoiceNo(e.target.value)} placeholder="As printed on the bill" /></label>
-            <label>Receiving warehouse<select value={warehouseId} onChange={(e) => setWarehouseId(e.target.value)} required><option value="">Select warehouse</option>{warehouses.map((w) => <option key={w.id} value={w.id}>{w.name}</option>)}</select></label>
-            <label className="purchase-inline-field"><span>Tax Mode</span><select value={taxMode} onChange={(e) => setTaxMode(e.target.value)}><option value="exclusive">Exclusive</option><option value="inclusive">Inclusive</option></select></label>
+          <div className="form-grid form-grid-2">
+            <Field label="Purchase date" required error={fieldErrors.date}>
+              <input id="purchase-date" type="date" value={invoiceDate} onChange={(e) => { setInvoiceDate(e.target.value); setFieldErrors((c) => ({ ...c, date: '' })) }} onBlur={() => setFieldErrors((c) => ({ ...c, date: dateProblem(invoiceDate) }))} />
+            </Field>
+            <Field label="Supplier bill no" hint="Optional. Example: INV-2026/0412">
+              <input value={supplierInvoiceNo} onChange={(e) => setSupplierInvoiceNo(e.target.value)} placeholder="As printed on the bill" />
+            </Field>
+            <Field label="Receiving warehouse" required error={fieldErrors.warehouse}>
+              <select id="purchase-warehouse" value={warehouseId} onChange={(e) => { setWarehouseId(e.target.value); setFieldErrors((c) => ({ ...c, warehouse: '' })) }}><option value="">Select warehouse</option>{warehouses.map((w) => <option key={w.id} value={w.id}>{w.name}</option>)}</select>
+            </Field>
+            <Field label="Tax Mode">
+              <select value={taxMode} onChange={(e) => setTaxMode(e.target.value)}><option value="exclusive">Exclusive</option><option value="inclusive">Inclusive</option></select>
+            </Field>
+            <Field label="Notes" className="form-span-all">
+              <textarea rows={2} value={notes} onChange={(e) => setNotes(e.target.value)} placeholder="Optional reference notes" />
+            </Field>
           </div>
-          <label className="purchase-inline-field" style={{ marginTop: 14 }}><span>Notes</span><textarea className="form-input" rows={2} value={notes} onChange={(e) => setNotes(e.target.value)} placeholder="Optional reference notes" /></label>
         </section>
 
         <section className="invoice-card lines-card">
@@ -717,7 +783,7 @@ export default function NewPurchasePage() {
                       </select>
                     </label>
                     <label className="line-field line-field-qty">
-                      <span className="line-field-title">Qty</span>
+                      <span className="line-field-title">Qty <span className="field-required" aria-hidden="true">*</span></span>
                       <input
                         ref={(el) => {
                           if (!rowRefs.current[line.key]) rowRefs.current[line.key] = {}
@@ -727,7 +793,9 @@ export default function NewPurchasePage() {
                         min="0.001"
                         step={isMasterBox ? '1' : '0.001'}
                         value={line.quantity}
-                        onChange={(e) => updateLine(line.key, 'quantity', e.target.value)}
+                        onChange={(e) => { updateLine(line.key, 'quantity', e.target.value); setLineProblem(line.key, 'qty', '') }}
+                        onBlur={() => setLineProblem(line.key, 'qty', lineProblem(line, 'qty'))}
+                        aria-invalid={lineErrors[`${line.key}:qty`] ? 'true' : undefined}
                         onFocus={handleNumericFocus}
                         onKeyDown={(e) => {
                           if (e.key === 'ArrowUp' || e.key === 'ArrowDown') {
@@ -759,7 +827,7 @@ export default function NewPurchasePage() {
                       />
                     </label>
                     <label className="line-field line-field-rate">
-                      <span className="line-field-title">Purchase Rate</span>
+                      <span className="line-field-title">Purchase Rate <span className="field-required" aria-hidden="true">*</span></span>
                       <input
                         ref={(el) => {
                           if (!rowRefs.current[line.key]) rowRefs.current[line.key] = {}
@@ -769,7 +837,9 @@ export default function NewPurchasePage() {
                         min="0"
                         step="0.01"
                         value={line.rate}
-                        onChange={(e) => updateLine(line.key, 'rate', e.target.value)}
+                        onChange={(e) => { updateLine(line.key, 'rate', e.target.value); setLineProblem(line.key, 'rate', '') }}
+                        onBlur={() => setLineProblem(line.key, 'rate', lineProblem(line, 'rate'))}
+                        aria-invalid={lineErrors[`${line.key}:rate`] ? 'true' : undefined}
                         onFocus={handleNumericFocus}
                         onKeyDown={(e) => {
                           if (e.key === 'ArrowUp' || e.key === 'ArrowDown') {
@@ -853,16 +923,21 @@ export default function NewPurchasePage() {
                     </div>
                     <div className="line-field line-field-remove">
                       <span className="line-field-title">&nbsp;</span>
-                      <button type="button" className="remove-line" onClick={() => removeLine(line.key)} aria-label="Remove line" title="Remove line">×</button>
+                      <button type="button" className="remove-line" onClick={() => removeLine(line.key)} aria-label="Remove line" title="Remove line"><Icon name="trash" size={16} /></button>
                     </div>
+                    {['qty', 'rate'].map((field) => lineErrors[`${line.key}:${field}`] && (
+                      <div key={field} className="line-error" role="alert">{lineErrors[`${line.key}:${field}`]}</div>
+                    ))}
                   </div>
                 )
               })}
             </div>
           )}
 
+          <label className="ui-field-label product-search-label" htmlFor="product-search-input">Add product</label>
           <div className="product-search">
             <input
+              id="product-search-input"
               ref={productSearchInputRef}
               value={productSearch}
               onChange={(event) => setProductSearch(event.target.value)}
@@ -908,8 +983,8 @@ export default function NewPurchasePage() {
           <div className="summary-tax"><span>GST</span><strong>{money(totals.tax)}</strong></div>
         </div>
         <div className="grand-total"><span>Bill total (est.)</span><strong>{money(totals.total)}</strong></div>
-        <button type="button" className="quiet-button submit-invoice" onClick={() => submit(false)} disabled={saving || posting}>{saving ? (isEditMode ? 'Saving changes...' : 'Saving draft...') : (isEditMode ? 'Save changes' : 'Save draft')}</button>
-        <button type="button" className="primary-button submit-invoice" onClick={() => submit(true)} disabled={saving || posting}>{posting ? 'Receiving stock...' : 'Post & receive stock'}</button>
+        <button type="button" className="btn btn-secondary submit-invoice" onClick={() => submit(false)} disabled={saving || posting} aria-busy={saving || undefined}><Icon name="save" /> {saving ? (isEditMode ? 'Saving changes...' : 'Saving draft...') : (isEditMode ? 'Save changes' : 'Save draft')}</button>
+        <button type="button" className="btn btn-primary submit-invoice" onClick={() => submit(true)} disabled={saving || posting} aria-busy={posting || undefined}><Icon name="check" /> {posting ? 'Receiving stock...' : 'Post & receive stock'}</button>
         <p className="summary-note">Posting receives stock, updates the weighted-average cost, and writes the stock ledger. Drafts affect nothing until posted.</p>
       </aside>
     </div>

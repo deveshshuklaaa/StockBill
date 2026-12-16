@@ -1,8 +1,9 @@
-import { fireEvent, render, screen, waitFor } from '@testing-library/react'
+import { render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { MemoryRouter } from 'react-router-dom'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import ProductsPage from '../pages/ProductsPage'
+import { ConfirmProvider } from '../hooks/useConfirm'
 import api from '../api/client'
 
 const mockNavigate = vi.fn()
@@ -268,5 +269,65 @@ describe('ProductsPage - Product Creation Form UX Improvement', () => {
     expect(screen.getByLabelText(/Brand/i).value).toBe('MyBrand')
     expect(window.HTMLElement.prototype.scrollIntoView).toHaveBeenCalled()
     expect(document.activeElement).toBe(nameInput)
+  })
+
+  it('blocks saving a product with an invalid HSN and focuses the HSN field', async () => {
+    const user = userEvent.setup()
+    render(
+      <MemoryRouter>
+        <ProductsPage />
+      </MemoryRouter>
+    )
+    await waitFor(() => expect(screen.getByText('Potato Chips Masala 50g')).toBeInTheDocument())
+
+    await user.click(screen.getByRole('button', { name: /Add product/i }))
+    await user.type(screen.getByLabelText(/Product name/i), 'Salted Peanuts 50g')
+    await user.type(screen.getByLabelText(/HSN\/SAC/i), '12')
+    await user.click(screen.getByRole('button', { name: /Save product/i }))
+
+    expect(await screen.findByText('HSN must be 4, 6 or 8 digits')).toBeInTheDocument()
+    expect(api.post).not.toHaveBeenCalled()
+    await waitFor(() => expect(document.activeElement).toBe(screen.getByLabelText(/HSN\/SAC/i)))
+  })
+
+  it('requires a product name before saving', async () => {
+    const user = userEvent.setup()
+    render(
+      <MemoryRouter>
+        <ProductsPage />
+      </MemoryRouter>
+    )
+    await waitFor(() => expect(screen.getByText('Potato Chips Masala 50g')).toBeInTheDocument())
+
+    await user.click(screen.getByRole('button', { name: /Add product/i }))
+    await user.click(screen.getByRole('button', { name: /Save product/i }))
+
+    expect(await screen.findByText('This field is required')).toBeInTheDocument()
+    expect(api.post).not.toHaveBeenCalled()
+  })
+
+  it('archives a product only after confirming in the dialog', async () => {
+    const user = userEvent.setup()
+    const deleteSpy = vi.spyOn(api, 'delete').mockResolvedValue({ data: {} })
+    render(
+      <MemoryRouter>
+        <ConfirmProvider>
+          <ProductsPage />
+        </ConfirmProvider>
+      </MemoryRouter>
+    )
+    await waitFor(() => expect(screen.getByText('Potato Chips Masala 50g')).toBeInTheDocument())
+
+    await user.click(screen.getAllByRole('button', { name: /Archive/i })[0])
+    const dialog = screen.getByRole('alertdialog', { name: /Archive Potato Chips Masala 50g\?/i })
+
+    // Cancelling does nothing.
+    await user.click(within(dialog).getByRole('button', { name: 'Cancel' }))
+    expect(deleteSpy).not.toHaveBeenCalled()
+
+    // Confirming archives.
+    await user.click(screen.getAllByRole('button', { name: /Archive/i })[0])
+    await user.click(within(screen.getByRole('alertdialog')).getByRole('button', { name: 'Archive' }))
+    await waitFor(() => expect(deleteSpy).toHaveBeenCalledWith('/products/101/'))
   })
 })

@@ -5,15 +5,29 @@ import {
   createWarehouse,
   updateWarehouse,
 } from '../api/warehouses'
+import ProductForm from '../components/ProductForm'
 import StatusMessage from '../components/StatusMessage'
+import { EmptyState, Field, Icon, PageHeader, Spinner, StatusBadge } from '../components/ui'
+import { useToast } from '../components/Toast'
 import { useAuth } from '../context/AuthContext'
+import { useConfirm } from '../hooks/useConfirm'
+import { useDebouncedValue } from '../hooks/useDebouncedValue'
+import { mapFieldErrors, focusFirstInvalid } from '../utils/formErrors'
 import { formatQuantity } from '../utils/format'
+import { required, stateCode, validateForm } from '../utils/validators'
+
 
 function money(value) {
   return `₹${Number(value || 0).toLocaleString('en-IN', {
     minimumFractionDigits: 2,
     maximumFractionDigits: 2,
   })}`
+}
+
+const WAREHOUSE_RULES = {
+  name: [required],
+  code: [required, (v) => (/^[A-Za-z0-9_-]+$/.test(String(v).trim()) ? null : 'Use letters, digits, hyphen or underscore only')],
+  state_code: [stateCode],
 }
 
 const emptyWarehouse = {
@@ -27,15 +41,17 @@ const emptyWarehouse = {
 
 export default function WarehousesPage() {
   const { user } = useAuth()
+  const toast = useToast()
+  const confirm = useConfirm()
   const isAdmin = user?.role === 'admin'
 
   const [warehouses, setWarehouses] = useState([])
   const [busy, setBusy] = useState(true)
   const [error, setError] = useState('')
-  const [success, setSuccess] = useState('')
 
   // Filter state
-  const [search, setSearch] = useState('')
+  const [searchInput, setSearchInput] = useState('')
+  const search = useDebouncedValue(searchInput.trim(), 300)
   const [statusFilter, setStatusFilter] = useState('all') // 'all', 'active', 'inactive'
 
   // Form state
@@ -44,9 +60,6 @@ export default function WarehousesPage() {
   const [form, setForm] = useState(emptyWarehouse)
   const [saving, setSaving] = useState(false)
   const [fieldErrors, setFieldErrors] = useState({})
-
-  // Deactivate confirmation state
-  const [deactivatingWarehouse, setDeactivatingWarehouse] = useState(null)
 
   async function loadData() {
     setBusy(true)
@@ -70,7 +83,6 @@ export default function WarehousesPage() {
     setForm(emptyWarehouse)
     setFieldErrors({})
     setError('')
-    setSuccess('')
     setShowForm(true)
   }
 
@@ -86,7 +98,6 @@ export default function WarehousesPage() {
     })
     setFieldErrors({})
     setError('')
-    setSuccess('')
     setShowForm(true)
   }
 
@@ -105,13 +116,29 @@ export default function WarehousesPage() {
     }
   }
 
+  function checkField(name) {
+    const found = validateForm(form, WAREHOUSE_RULES)
+    setFieldErrors((prev) => {
+      const next = { ...prev }
+      if (found[name]) next[name] = found[name]
+      else delete next[name]
+      return next
+    })
+  }
+
   async function handleSave(e) {
     e.preventDefault()
-    setSaving(true)
+    const formEl = e.currentTarget
     setError('')
-    setFieldErrors({})
-    setSuccess('')
 
+    const found = validateForm(form, WAREHOUSE_RULES)
+    setFieldErrors(found)
+    if (Object.keys(found).length) {
+      focusFirstInvalid(formEl)
+      return
+    }
+
+    setSaving(true)
     const payload = {
       name: form.name.trim(),
       code: form.code.trim().toUpperCase(),
@@ -124,18 +151,23 @@ export default function WarehousesPage() {
     try {
       if (editingId) {
         await updateWarehouse(editingId, payload)
-        setSuccess(`Warehouse "${payload.name}" updated successfully.`)
+        toast.success(`Warehouse "${payload.name}" updated successfully.`)
       } else {
         await createWarehouse(payload)
-        setSuccess(`Warehouse "${payload.name}" created successfully.`)
+        toast.success(`Warehouse "${payload.name}" created successfully.`)
       }
       setShowForm(false)
       await loadData()
     } catch (err) {
-      if (err?.response?.data && typeof err.response.data === 'object') {
-        setFieldErrors(err.response.data)
+      const { fieldErrors: mapped, nonFieldError } = mapFieldErrors(err)
+      if (err?.response?.status === 400 && Object.keys(mapped).length) {
+        setFieldErrors(mapped)
+        focusFirstInvalid(formEl)
+        if (nonFieldError) setError(nonFieldError)
+      } else {
+        setError(nonFieldError || apiErrorMessage(err))
+        toast.error(nonFieldError || apiErrorMessage(err))
       }
-      setError(apiErrorMessage(err))
     } finally {
       setSaving(false)
     }
@@ -143,39 +175,32 @@ export default function WarehousesPage() {
 
   async function toggleStatus(w) {
     const targetId = w.id || w.warehouse
-    const nextStatus = !w.is_active
 
     if (w.is_active) {
-      // Prompt for confirmation before deactivation
-      setDeactivatingWarehouse(w)
+      const ok = await confirm({
+        title: 'Deactivate Warehouse?',
+        body: `Are you sure you want to deactivate ${w.name} (${w.code})? Deactivated warehouses will no longer be selectable for new purchases, sales, or opening stock entries. Historical records and stock history will remain intact.`,
+        tone: 'danger',
+        confirmLabel: 'Yes, Deactivate',
+      })
+      if (!ok) return
+      try {
+        await updateWarehouse(targetId, { is_active: false })
+        toast.success(`Warehouse "${w.name}" deactivated successfully.`)
+        await loadData()
+      } catch (err) {
+        toast.error(apiErrorMessage(err))
+      }
       return
     }
 
     // Direct reactivation
-    setError('')
-    setSuccess('')
     try {
-      await updateWarehouse(targetId, { is_active: nextStatus })
-      setSuccess(`Warehouse "${w.name}" activated successfully.`)
+      await updateWarehouse(targetId, { is_active: true })
+      toast.success(`Warehouse "${w.name}" activated successfully.`)
       await loadData()
     } catch (err) {
-      setError(apiErrorMessage(err))
-    }
-  }
-
-  async function confirmDeactivate() {
-    if (!deactivatingWarehouse) return
-    const targetId = deactivatingWarehouse.id || deactivatingWarehouse.warehouse
-    setError('')
-    setSuccess('')
-    try {
-      await updateWarehouse(targetId, { is_active: false })
-      setSuccess(`Warehouse "${deactivatingWarehouse.name}" deactivated successfully.`)
-      setDeactivatingWarehouse(null)
-      await loadData()
-    } catch (err) {
-      setError(apiErrorMessage(err))
-      setDeactivatingWarehouse(null)
+      toast.error(apiErrorMessage(err))
     }
   }
 
@@ -196,153 +221,106 @@ export default function WarehousesPage() {
   })
 
   const totalValue = warehouses.reduce((sum, w) => sum + Number(w.total_value || 0), 0)
+  const hasFilters = Boolean(search || statusFilter !== 'all')
   const totalProducts = warehouses.reduce((sum, w) => sum + Number(w.product_count || 0), 0)
   const activeCount = warehouses.filter((w) => w.is_active !== false).length
 
   return (
     <section className="page-section">
-      <header className="page-header">
-        <div>
-          <p className="eyebrow">Configuration</p>
-          <h1>Warehouses</h1>
-          <p className="page-subtitle">
-            Manage storage facilities, view inventory valuation, and control active status.
-          </p>
-        </div>
-        {isAdmin && (
-          <button
-            type="button"
-            className="primary-button"
-            onClick={beginCreate}
-            id="btn-add-warehouse"
-          >
-            Add Warehouse
+      <PageHeader
+        eyebrow="Configuration"
+        title="Warehouses"
+        subtitle="Manage storage facilities, view inventory valuation, and control active status."
+        actions={isAdmin && (
+          <button type="button" className="btn btn-primary" onClick={beginCreate} id="btn-add-warehouse">
+            <Icon name="plus" size={16} /> Add Warehouse
           </button>
         )}
-      </header>
+      />
 
-      <StatusMessage type={error ? 'error' : 'success'}>
-        {error || success}
-      </StatusMessage>
+      <StatusMessage>{error}</StatusMessage>
 
       {/* Summary Cards */}
       {!busy && warehouses.length > 0 && (
-        <div
-          style={{
-            display: 'grid',
-            gridTemplateColumns: 'repeat(auto-fit, minmax(200px, 1fr))',
-            gap: '1rem',
-            marginBottom: '2rem',
-          }}
-        >
+        <div className="stock-summary">
           <div className="info-card">
             <div className="info-label">Total Warehouses</div>
             <div className="info-value">
               <strong>{warehouses.length}</strong>
-              <span style={{ fontSize: '0.85rem', color: '#6b7280', marginLeft: '0.5rem' }}>
-                ({activeCount} active)
-              </span>
+              <span className="stock-meta stock-meta-inline">({activeCount} active)</span>
             </div>
           </div>
           <div className="info-card">
             <div className="info-label">Products in Stock</div>
-            <div className="info-value">
+            <div className="info-value stock-num">
               <strong>{totalProducts}</strong>
             </div>
           </div>
           <div className="info-card">
             <div className="info-label">Total Inventory Value</div>
-            <div className="info-value">
+            <div className="info-value stock-num">
               <strong>{money(totalValue)}</strong>
             </div>
           </div>
         </div>
       )}
 
-      {/* Add / Edit Form Modal / Inline Section */}
+      {/* Add / Edit Form */}
       {showForm && isAdmin && (
-        <form className="record-form" onSubmit={handleSave} id="warehouse-form">
+        <form className="record-form" onSubmit={handleSave} id="warehouse-form" noValidate>
           <div className="form-heading">
             <div>
               <p className="eyebrow">{editingId ? 'Edit record' : 'New record'}</p>
               <h2>{editingId ? 'Update Warehouse' : 'Add Warehouse'}</h2>
             </div>
-            <button
-              type="button"
-              className="quiet-button"
-              onClick={() => setShowForm(false)}
-            >
-              Close
+            <button type="button" className="btn btn-ghost btn-sm" onClick={() => setShowForm(false)}>
+              <Icon name="x" size={14} /> Close
             </button>
           </div>
 
           <div className="form-grid">
-            <label>
-              Warehouse Name *
+            <Field label="Warehouse Name" required error={fieldErrors.name}>
               <input
                 name="name"
                 value={form.name}
                 onChange={handleFormChange}
+                onBlur={() => checkField('name')}
                 placeholder="e.g. Bhiwandi Central Depot"
-                required
-                aria-required="true"
               />
-              {fieldErrors.name && (
-                <span className="field-error" style={{ color: '#ef4444', fontSize: '0.8rem' }}>
-                  {Array.isArray(fieldErrors.name) ? fieldErrors.name.join(' ') : fieldErrors.name}
-                </span>
-              )}
-            </label>
+            </Field>
 
-            <label>
-              Warehouse Code *
+            <Field label="Warehouse Code" required error={fieldErrors.code} hint="Short unique code, e.g. BHW-01">
               <input
                 name="code"
                 value={form.code}
                 onChange={handleFormChange}
+                onBlur={() => checkField('code')}
                 placeholder="e.g. BHW-01"
-                required
-                aria-required="true"
               />
-              {fieldErrors.code && (
-                <span className="field-error" style={{ color: '#ef4444', fontSize: '0.8rem' }}>
-                  {Array.isArray(fieldErrors.code) ? fieldErrors.code.join(' ') : fieldErrors.code}
-                </span>
-              )}
-            </label>
+            </Field>
 
-            <label>
-              State
+            <Field label="State" error={fieldErrors.state}>
               <input
                 name="state"
                 value={form.state}
                 onChange={handleFormChange}
                 placeholder="e.g. Maharashtra"
               />
-              {fieldErrors.state && (
-                <span className="field-error" style={{ color: '#ef4444', fontSize: '0.8rem' }}>
-                  {Array.isArray(fieldErrors.state) ? fieldErrors.state.join(' ') : fieldErrors.state}
-                </span>
-              )}
-            </label>
+            </Field>
 
-            <label>
-              State Code
+            <Field label="State Code" error={fieldErrors.state_code} hint="2-digit GST state code">
               <input
                 name="state_code"
                 value={form.state_code}
                 onChange={handleFormChange}
+                onBlur={() => checkField('state_code')}
                 placeholder="e.g. 27"
+                inputMode="numeric"
+                maxLength={2}
               />
-              {fieldErrors.state_code && (
-                <span className="field-error" style={{ color: '#ef4444', fontSize: '0.8rem' }}>
-                  {Array.isArray(fieldErrors.state_code) ? fieldErrors.state_code.join(' ') : fieldErrors.state_code}
-                </span>
-              )}
-            </label>
+            </Field>
 
-            <label className="full-width">
-              Address
+            <Field label="Address" className="full-width" error={fieldErrors.address}>
               <textarea
                 name="address"
                 value={form.address}
@@ -350,14 +328,9 @@ export default function WarehousesPage() {
                 rows={2}
                 placeholder="Full physical warehouse address"
               />
-              {fieldErrors.address && (
-                <span className="field-error" style={{ color: '#ef4444', fontSize: '0.8rem' }}>
-                  {Array.isArray(fieldErrors.address) ? fieldErrors.address.join(' ') : fieldErrors.address}
-                </span>
-              )}
-            </label>
+            </Field>
 
-            <label style={{ display: 'flex', alignItems: 'center', gap: '0.5rem', marginTop: '0.5rem' }}>
+            <label className="checkbox-label">
               <input
                 type="checkbox"
                 name="is_active"
@@ -369,113 +342,15 @@ export default function WarehousesPage() {
           </div>
 
           <div className="form-actions">
-            <button
-              type="button"
-              className="quiet-button"
-              onClick={() => setShowForm(false)}
-            >
+            <button type="button" className="btn btn-ghost" onClick={() => setShowForm(false)}>
               Cancel
             </button>
-            <button
-              type="submit"
-              className="primary-button"
-              disabled={saving}
-              id="btn-save-warehouse"
-            >
-              {saving ? 'Saving...' : editingId ? 'Update Warehouse' : 'Save Warehouse'}
+            <button type="submit" className="btn btn-primary" disabled={saving} aria-busy={saving || undefined} id="btn-save-warehouse">
+              <Icon name="save" size={16} /> {saving ? 'Saving...' : editingId ? 'Update Warehouse' : 'Save Warehouse'}
             </button>
           </div>
         </form>
       )}
-
-      {/* Deactivate Confirmation Modal */}
-      {deactivatingWarehouse && (
-        <div
-          className="modal-backdrop"
-          style={{
-            position: 'fixed',
-            inset: 0,
-            backgroundColor: 'rgba(0,0,0,0.5)',
-            display: 'flex',
-            alignItems: 'center',
-            justifyContent: 'center',
-            zIndex: 1000,
-          }}
-        >
-          <div
-            className="modal-content"
-            style={{
-              backgroundColor: 'white',
-              borderRadius: '8px',
-              padding: '1.5rem',
-              maxWidth: '450px',
-              width: '90%',
-              boxShadow: '0 20px 25px -5px rgba(0,0,0,0.2)',
-            }}
-          >
-            <h3 style={{ marginTop: 0, color: '#111827' }}>Deactivate Warehouse?</h3>
-            <p style={{ color: '#4b5563', lineHeight: 1.5 }}>
-              Are you sure you want to deactivate <strong>{deactivatingWarehouse.name}</strong> (
-              <code>{deactivatingWarehouse.code}</code>)?
-            </p>
-            <p style={{ color: '#6b7280', fontSize: '0.875rem', lineHeight: 1.4 }}>
-              Deactivated warehouses will no longer be selectable for new purchases, sales, or opening stock entries. Historical records and stock history will remain intact.
-            </p>
-            <div style={{ display: 'flex', justifyContent: 'flex-end', gap: '0.75rem', marginTop: '1.5rem' }}>
-              <button
-                type="button"
-                className="quiet-button"
-                onClick={() => setDeactivatingWarehouse(null)}
-              >
-                Cancel
-              </button>
-              <button
-                type="button"
-                className="primary-button"
-                style={{ backgroundColor: '#dc2626', borderColor: '#dc2626' }}
-                onClick={confirmDeactivate}
-                id="btn-confirm-deactivate"
-              >
-                Yes, Deactivate
-              </button>
-            </div>
-          </div>
-        </div>
-      )}
-
-      {/* Filter and Search Bar */}
-      <div
-        className="filter-bar"
-        style={{
-          display: 'flex',
-          gap: '1rem',
-          flexWrap: 'wrap',
-          marginBottom: '1rem',
-          alignItems: 'center',
-        }}
-      >
-        <div style={{ flex: '1 1 250px' }}>
-          <input
-            type="search"
-            placeholder="Search warehouses by name, code, state..."
-            value={search}
-            onChange={(e) => setSearch(e.target.value)}
-            style={{ width: '100%' }}
-            aria-label="Search warehouses"
-          />
-        </div>
-        <div>
-          <select
-            value={statusFilter}
-            onChange={(e) => setStatusFilter(e.target.value)}
-            aria-label="Filter by status"
-          >
-            <option value="all">All statuses</option>
-            <option value="active">Active only</option>
-            <option value="inactive">Inactive only</option>
-          </select>
-        </div>
-      </div>
 
       {/* Warehouse Table */}
       <div className="table-frame">
@@ -488,15 +363,40 @@ export default function WarehousesPage() {
                 }${filteredWarehouses.length !== warehouses.length ? ` (filtered from ${warehouses.length})` : ''}`}
           </span>
         </div>
+        <div className="inv-filter-bar">
+          <label className="filter-field">
+            <Icon name="search" size={14} /> Search
+            <input
+              type="search"
+              placeholder="Search warehouses by name, code, state..."
+              value={searchInput}
+              onChange={(e) => setSearchInput(e.target.value)}
+              aria-label="Search warehouses"
+            />
+          </label>
+          <label className="filter-field">
+            Status
+            <select
+              value={statusFilter}
+              onChange={(e) => setStatusFilter(e.target.value)}
+              aria-label="Filter by status"
+            >
+              <option value="all">All statuses</option>
+              <option value="active">Active only</option>
+              <option value="inactive">Inactive only</option>
+            </select>
+          </label>
+        </div>
 
         {busy ? (
-          <div className="empty-state">Loading warehouses...</div>
+          <div className="loading-state"><Spinner label="Loading warehouses..." /></div>
         ) : filteredWarehouses.length === 0 ? (
-          <div className="empty-state">
-            {search || statusFilter !== 'all'
-              ? 'No warehouses match the selected filters.'
-              : 'No warehouses configured yet.'}
-          </div>
+          <EmptyState
+            icon="warehouse"
+            title={hasFilters ? 'No warehouses match the selected filters.' : 'No warehouses configured yet.'}
+            body={hasFilters ? 'Try a different search or status.' : 'Add a warehouse to start holding stock.'}
+            action={!hasFilters && isAdmin ? <button type="button" className="btn btn-primary" onClick={beginCreate}><Icon name="plus" size={16} /> Add Warehouse</button> : null}
+          />
         ) : (
           <div className="table-scroll">
             <table>
@@ -506,24 +406,21 @@ export default function WarehousesPage() {
                   <th>Code</th>
                   <th>Location</th>
                   <th>Status</th>
-                  <th style={{ textAlign: 'right' }}>Products in Stock</th>
-                  <th style={{ textAlign: 'right' }}>Total Quantity</th>
-                  <th style={{ textAlign: 'right' }}>Inventory Value</th>
-                  {isAdmin && <th style={{ textAlign: 'center' }}>Actions</th>}
+                  <th className="stock-num">Products in Stock</th>
+                  <th className="stock-num">Total Quantity</th>
+                  <th className="stock-num">Inventory Value</th>
+                  {isAdmin && <th>Actions</th>}
                 </tr>
               </thead>
               <tbody>
                 {filteredWarehouses.map((warehouse) => {
                   const isActive = warehouse.is_active !== false
                   return (
-                    <tr
-                      key={warehouse.id || warehouse.warehouse}
-                      style={{ opacity: isActive ? 1 : 0.65 }}
-                    >
+                    <tr key={warehouse.id || warehouse.warehouse} className={isActive ? '' : 'archived-row'}>
                       <td>
                         <strong>{warehouse.name}</strong>
                         {warehouse.is_sellable === false && (
-                          <div style={{ fontSize: '0.8rem', color: '#9a581a' }}>Not sellable · held stock</div>
+                          <span className="stock-meta stock-meta-warning">Not sellable · held stock</span>
                         )}
                       </td>
                       <td>
@@ -534,55 +431,33 @@ export default function WarehousesPage() {
                           <div>{warehouse.address}</div>
                         ) : null}
                         {warehouse.state && (
-                          <div style={{ fontSize: '0.85rem', color: '#6b7280' }}>
+                          <div className="stock-meta">
                             {warehouse.state} {warehouse.state_code ? `(${warehouse.state_code})` : ''}
                           </div>
                         )}
                         {!warehouse.address && !warehouse.state && (
-                          <span style={{ color: '#9ca3af' }}>—</span>
+                          <span className="stock-muted">—</span>
                         )}
                       </td>
                       <td>
-                        <span
-                          className={`badge ${isActive ? 'badge-success' : 'badge-neutral'}`}
-                          style={{
-                            padding: '0.2rem 0.5rem',
-                            borderRadius: '4px',
-                            fontSize: '0.75rem',
-                            fontWeight: 600,
-                            backgroundColor: isActive ? '#ecfdf5' : '#f3f4f6',
-                            color: isActive ? '#065f46' : '#6b7280',
-                          }}
-                        >
-                          {isActive ? 'Active' : 'Inactive'}
-                        </span>
+                        <StatusBadge status={isActive ? 'ACTIVE' : 'INACTIVE'} />
                       </td>
-                      <td style={{ textAlign: 'right' }}>{warehouse.product_count}</td>
-                      <td style={{ textAlign: 'right' }}>
+                      <td className="stock-num">{warehouse.product_count}</td>
+                      <td className="stock-num">
                         {formatQuantity(warehouse.total_quantity, 'piece')}
                       </td>
-                      <td style={{ textAlign: 'right' }}>
+                      <td className="stock-num">
                         <strong>{money(warehouse.total_value)}</strong>
                       </td>
                       {isAdmin && (
-                        <td style={{ textAlign: 'center' }}>
-                          <div
-                            style={{
-                              display: 'flex',
-                              gap: '0.5rem',
-                              justifyContent: 'center',
-                            }}
-                          >
-                            <button
-                              type="button"
-                              className="text-button"
-                              onClick={() => beginEdit(warehouse)}
-                            >
-                              Edit
+                        <td>
+                          <div className="row-actions">
+                            <button type="button" className="btn btn-ghost btn-sm" onClick={() => beginEdit(warehouse)}>
+                              <Icon name="edit" size={14} /> Edit
                             </button>
                             <button
                               type="button"
-                              className={`text-button ${isActive ? 'danger' : ''}`}
+                              className={`btn btn-ghost btn-sm${isActive ? ' inv-danger-action' : ''}`}
                               onClick={() => toggleStatus(warehouse)}
                             >
                               {isActive ? 'Deactivate' : 'Activate'}

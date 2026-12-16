@@ -14,9 +14,11 @@ import EnvironmentBanner from './components/EnvironmentBanner'
 import ProtectedRoute from './components/ProtectedRoute'
 import { AuthProvider } from './context/AuthContext'
 import { ToastProvider } from './components/Toast'
-import './App.css'
+import { ConfirmProvider } from './hooks/useConfirm'
 
 // Lazy loaded page components
+// Dev-only design-system gallery; never routed in production builds.
+const UiKitPage = import.meta.env.DEV ? lazy(() => import('./components/ui/UiKitPage')) : null
 const LoginPage = lazy(() => import('./pages/LoginPage'))
 const DashboardPage = lazy(() => import('./pages/DashboardPage'))
 const ProductsPage = lazy(() => import('./pages/ProductsPage'))
@@ -67,6 +69,7 @@ function App() {
   return (
     <AuthProvider>
       <ToastProvider>
+       <ConfirmProvider>
         <EnvironmentBanner />
         <BrowserRouter>
           <Routes>
@@ -78,6 +81,12 @@ function App() {
                 </Suspense>
               }
             />
+            {UiKitPage && (
+              <Route
+                path="/ui-kit"
+                element={<Suspense fallback={<div className="loading-screen">Loading...</div>}><UiKitPage /></Suspense>}
+              />
+            )}
             <Route element={<ProtectedRoute />}>
               {/* Desktop sidebar layout, or the mobile shell at phone widths (mobile/Responsive.jsx). */}
               <Route element={<ResponsiveShell />}>
@@ -129,6 +138,7 @@ function App() {
             </Route>
           </Routes>
         </BrowserRouter>
+       </ConfirmProvider>
       </ToastProvider>
     </AuthProvider>
   )

@@ -1,4 +1,7 @@
-import React from 'react'
+import { useEffect, useRef } from 'react'
+import { Icon } from './ui'
+
+const FOCUSABLE = 'button:not([disabled]), [href], input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])'
 
 export default function UnsavedChangesDialog({
   isOpen,
@@ -10,92 +13,59 @@ export default function UnsavedChangesDialog({
   onLeaveWithoutSaving,
   onCancel,
 }) {
+  const dialogRef = useRef(null)
+  const cancelRef = useRef(null)
+
+  useEffect(() => {
+    if (!isOpen) return undefined
+    const previous = document.activeElement
+    cancelRef.current?.focus()
+    return () => {
+      if (previous && typeof previous.focus === 'function' && document.contains(previous)) previous.focus()
+    }
+  }, [isOpen])
+
   if (!isOpen) return null
+
+  const onKeyDown = (event) => {
+    if (event.key === 'Escape' && !isSaving) {
+      event.stopPropagation()
+      onCancel?.()
+      return
+    }
+    if (event.key !== 'Tab') return
+    const nodes = dialogRef.current?.querySelectorAll(FOCUSABLE)
+    if (!nodes?.length) return
+    const first = nodes[0]
+    const last = nodes[nodes.length - 1]
+    if (event.shiftKey && document.activeElement === first) { event.preventDefault(); last.focus() }
+    else if (!event.shiftKey && document.activeElement === last) { event.preventDefault(); first.focus() }
+  }
 
   return (
     <div
-      className="modal-backdrop"
+      ref={dialogRef}
+      className="ui-modal-backdrop"
       role="dialog"
       aria-modal="true"
       aria-labelledby="unsaved-changes-dialog-title"
-      style={{
-        position: 'fixed',
-        inset: 0,
-        backgroundColor: 'rgba(0, 0, 0, 0.5)',
-        display: 'flex',
-        alignItems: 'center',
-        justifyContent: 'center',
-        zIndex: 1000,
-      }}
+      onKeyDown={onKeyDown}
     >
-      <div
-        className="modal-content"
-        style={{
-          backgroundColor: 'white',
-          borderRadius: '8px',
-          padding: '1.5rem',
-          maxWidth: '480px',
-          width: '90%',
-          boxShadow: '0 20px 25px -5px rgba(0, 0, 0, 0.2)',
-        }}
-      >
-        <h3 id="unsaved-changes-dialog-title" style={{ marginTop: 0, color: '#111827' }}>
-          {title}
-        </h3>
-        <p style={{ color: '#4b5563', lineHeight: 1.5, margin: '0.75rem 0' }}>
-          {message}
-        </p>
+      <div className="ui-modal">
+        <h2 id="unsaved-changes-dialog-title" className="ui-modal-title">{title}</h2>
+        <p className="ui-modal-body">{message}</p>
 
-        {error && (
-          <div
-            role="alert"
-            style={{
-              padding: '0.75rem',
-              backgroundColor: '#fef2f2',
-              color: '#991b1b',
-              borderRadius: '6px',
-              fontSize: '0.875rem',
-              marginBottom: '1rem',
-              border: '1px solid #fecaca',
-            }}
-          >
-            {error}
-          </div>
-        )}
+        {error && <div role="alert" className="status-message error mt-3">{error}</div>}
 
-        <div
-          style={{
-            display: 'flex',
-            flexWrap: 'wrap',
-            justifyContent: 'flex-end',
-            gap: '0.75rem',
-            marginTop: '1.5rem',
-          }}
-        >
-          <button
-            type="button"
-            className="quiet-button"
-            onClick={onCancel}
-            disabled={isSaving}
-          >
+        <div className="ui-modal-actions unsaved-actions">
+          <button ref={cancelRef} type="button" className="btn btn-ghost" onClick={onCancel} disabled={isSaving}>
             Cancel
           </button>
-          <button
-            type="button"
-            className="text-button danger"
-            onClick={onLeaveWithoutSaving}
-            disabled={isSaving}
-            style={{ color: 'var(--red, #dc2626)' }}
-          >
-            Leave Without Saving
+          <button type="button" className="btn btn-danger" onClick={onLeaveWithoutSaving} disabled={isSaving}>
+            <Icon name="x" /> Leave Without Saving
           </button>
-          <button
-            type="button"
-            className="primary-button"
-            onClick={onSaveDraft}
-            disabled={isSaving}
-          >
-            {isSaving ? 'Saving Draft...' : 'Save as Draft'}
+          <button type="button" className="btn btn-primary" onClick={onSaveDraft} disabled={isSaving} aria-busy={isSaving || undefined}>
+            <Icon name="save" /> {isSaving ? 'Saving Draft...' : 'Save as Draft'}
           </button>
         </div>
       </div>

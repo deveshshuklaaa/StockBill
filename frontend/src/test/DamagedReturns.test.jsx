@@ -7,6 +7,7 @@ import { MemoryRouter, Route, Routes } from 'react-router-dom'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import api from '../api/client'
 import * as invoicesApi from '../api/invoices'
+import { ToastProvider } from '../components/Toast'
 import SupplierReturnsPanel from '../components/SupplierReturnsPanel'
 import InvoiceDetailPage from '../pages/InvoiceDetailPage'
 
@@ -25,9 +26,11 @@ const INVOICE = {
 
 function mountDetail() {
   return render(
-    <MemoryRouter initialEntries={['/invoices/11']}>
-      <Routes><Route path="/invoices/:id" element={<InvoiceDetailPage />} /></Routes>
-    </MemoryRouter>
+    <ToastProvider>
+      <MemoryRouter initialEntries={['/invoices/11']}>
+        <Routes><Route path="/invoices/:id" element={<InvoiceDetailPage />} /></Routes>
+      </MemoryRouter>
+    </ToastProvider>
   )
 }
 
@@ -80,7 +83,8 @@ describe('Credit note destination', () => {
     mountDetail()
     await user.click(await screen.findByRole('button', { name: 'Issue credit note' }))
     await user.click(await screen.findByRole('button', { name: 'Create credit note' }))
-    expect(await screen.findByRole('alert')).toHaveTextContent('Enter a return quantity')
+    const alerts = await screen.findAllByRole('alert')
+    expect(alerts.some((el) => /Enter a return quantity/.test(el.textContent))).toBe(true)
     expect(create).not.toHaveBeenCalled()
   })
 })

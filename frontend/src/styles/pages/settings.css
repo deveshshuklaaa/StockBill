@@ -1,0 +1,18 @@
+/* Settings: business profile, taxes, logo, login-adjacent form helpers. */
+.form-grid > .span-full { grid-column: 1 / -1; }
+.form-note { margin: 0 0 var(--sp-4); color: var(--color-text-muted); font-size: var(--fs-xs); }
+.check-row { display: flex; align-items: center; gap: var(--sp-2); color: var(--color-text); font-size: var(--fs-sm); font-weight: var(--fw-medium); }
+.check-row input[type="checkbox"] { width: auto; min-height: 0; margin: 0; flex: none; }
+.form-grid > .check-field { align-self: end; min-height: var(--control-h); display: flex; align-items: center; }
+.logo-settings { margin-top: var(--sp-5); }
+.logo-settings-body { display: flex; gap: var(--sp-5); align-items: center; flex-wrap: wrap; }
+.logo-preview { width: 120px; height: 120px; display: grid; place-items: center; border: 1px dashed var(--color-border-strong); border-radius: var(--r-md); background: var(--color-surface); color: var(--color-text-muted); font-size: var(--fs-sm); }
+.logo-preview img { max-width: 112px; max-height: 112px; object-fit: contain; }
+.logo-actions { display: flex; flex-wrap: wrap; gap: var(--sp-3); align-items: center; margin-top: var(--sp-3); }
+.tax-form .form-grid { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+.form-actions-start { justify-content: flex-start; }
+@media (max-width: 850px) { .tax-form .form-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+@media (max-width: 560px) {
+  .tax-form .form-grid { grid-template-columns: 1fr; }
+  .logo-actions .btn { flex: 1 1 auto; }
+}

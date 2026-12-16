@@ -4,6 +4,7 @@ import { MemoryRouter } from 'react-router-dom'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import * as settingsApi from '../api/settings'
 import BusinessProfilePage from '../pages/BusinessProfilePage'
+import TaxConfigurationPage from '../pages/TaxConfigurationPage'
 
 const useAuth = vi.hoisted(() => vi.fn(() => ({ user: { id: 1, username: 'owner', role: 'admin' }, token: 'tok', loading: false })))
 vi.mock('../context/AuthContext', () => ({ useAuth }))
@@ -47,5 +48,82 @@ describe('BusinessProfilePage round-off setting', () => {
     await user.click(toggle)
     await user.click(screen.getByRole('button', { name: 'Save Changes' }))
     await waitFor(() => expect(save).toHaveBeenCalledWith(expect.objectContaining({ show_stockbill_credit: true })))
+  })
+
+  it('blocks saving when the GSTIN is invalid or does not match the state code', async () => {
+    const user = userEvent.setup()
+    vi.spyOn(settingsApi, 'fetchBusinessProfile').mockResolvedValue(PROFILE)
+    const save = vi.spyOn(settingsApi, 'updateBusinessProfile').mockResolvedValue(PROFILE)
+    render(<MemoryRouter><BusinessProfilePage /></MemoryRouter>)
+
+    const gstin = await screen.findByLabelText(/^GSTIN/)
+    await user.clear(gstin)
+    await user.type(gstin, '27AAAAA1111A1Z1')
+    await user.click(screen.getByRole('button', { name: 'Save Changes' }))
+    expect(await screen.findByText('GSTIN check digit is wrong')).toBeInTheDocument()
+    expect(save).not.toHaveBeenCalled()
+
+    await user.clear(gstin)
+    await user.type(gstin, '27AAPFU0939F1ZV')
+    const code = screen.getByLabelText(/^State Code/)
+    await user.clear(code)
+    await user.type(code, '29')
+    await user.click(screen.getByRole('button', { name: 'Save Changes' }))
+    expect(await screen.findByText('GSTIN state code does not match the selected state')).toBeInTheDocument()
+    expect(save).not.toHaveBeenCalled()
+  })
+
+  it('marks the required fields and maps server field errors', async () => {
+    const user = userEvent.setup()
+    vi.spyOn(settingsApi, 'fetchBusinessProfile').mockResolvedValue(PROFILE)
+    vi.spyOn(settingsApi, 'updateBusinessProfile').mockRejectedValue({
+      isAxiosError: true,
+      response: { status: 400, data: { gstin: ['This GSTIN is already registered.'] } },
+    })
+    render(<MemoryRouter><BusinessProfilePage /></MemoryRouter>)
+
+    for (const label of [/^Business Name/, /^GSTIN/, /^State\*/, /^State Code/, /^Registered Address/]) {
+      expect(await screen.findByLabelText(label)).toBeRequired()
+    }
+    expect(screen.getByLabelText(/^Trade Name/)).not.toBeRequired()
+
+    await user.click(screen.getByRole('button', { name: 'Save Changes' }))
+    expect(await screen.findByText('This GSTIN is already registered.')).toBeInTheDocument()
+    expect(screen.getByLabelText(/^GSTIN/)).toHaveAttribute('aria-invalid', 'true')
+  })
+})
+
+describe('TaxConfigurationPage validation', () => {
+  beforeEach(() => vi.restoreAllMocks())
+
+  it('rejects a rate above 100 or with more than 2 decimals and accepts a valid one', async () => {
+    const user = userEvent.setup()
+    vi.spyOn(settingsApi, 'fetchTaxRates').mockResolvedValue([{ id: 1, name: 'GST 5%', rate: '5.00', is_active: true }])
+    const create = vi.spyOn(settingsApi, 'createTaxRate').mockResolvedValue({ id: 2 })
+    render(<MemoryRouter><TaxConfigurationPage /></MemoryRouter>)
+
+    expect(await screen.findByText('GST 5%')).toBeInTheDocument()
+    expect(screen.getByText('Active')).toBeInTheDocument()
+    await user.click(screen.getByRole('button', { name: /Add Tax Rate/ }))
+    const name = screen.getByLabelText(/^Name/)
+    const rate = screen.getByLabelText(/^Rate/)
+    expect(name).toBeRequired()
+    expect(rate).toBeRequired()
+
+    await user.type(name, 'GST 28%')
+    await user.type(rate, '120')
+    await user.click(screen.getByRole('button', { name: 'Create' }))
+    expect(await screen.findByText('Rate cannot be more than 100%')).toBeInTheDocument()
+
+    await user.clear(rate)
+    await user.type(rate, '18.123')
+    await user.click(screen.getByRole('button', { name: 'Create' }))
+    expect(await screen.findByText('Use at most 2 decimal places')).toBeInTheDocument()
+    expect(create).not.toHaveBeenCalled()
+
+    await user.clear(rate)
+    await user.type(rate, '28')
+    await user.click(screen.getByRole('button', { name: 'Create' }))
+    await waitFor(() => expect(create).toHaveBeenCalledWith({ name: 'GST 28%', rate: '28', is_active: true }))
   })
 })

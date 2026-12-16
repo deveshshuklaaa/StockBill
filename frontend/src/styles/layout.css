@@ -1,0 +1,132 @@
+/* App shell, sidebar, page header, login, environment banner, responsive shell rules. */
+
+/* Environment banner (components/EnvironmentBanner.jsx): only outside production. */
+.env-banner { position: fixed; top: 0; left: 0; right: 0; height: var(--env-banner-h); z-index: var(--z-env); display: flex; align-items: center; justify-content: center; padding: 0 var(--sp-3); background: var(--color-env); color: var(--color-on-primary); font: var(--fw-bold) var(--fs-xs) var(--font-mono); letter-spacing: .06em; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; box-shadow: 0 1px 0 var(--color-env-shadow); }
+html.env-banner-on body { padding-top: var(--env-banner-h); }
+html.env-banner-on .app-shell, html.env-banner-on .sidebar, html.env-banner-on .main-content { height: calc(100vh - var(--env-banner-h)); }
+html.env-banner-on .login-page, html.env-banner-on .login-aside, html.env-banner-on .loading-screen { min-height: calc(100vh - var(--env-banner-h)); }
+
+/* Shell */
+.app-shell { height: 100vh; overflow: hidden; display: grid; grid-template-columns: 256px 1fr; background: var(--color-bg); }
+.sidebar { background: var(--color-sidebar); color: var(--color-surface-alt); padding: var(--sp-7) var(--sp-5) var(--sp-6); display: flex; flex-direction: column; height: 100vh; overflow: hidden; }
+.sidebar .primary-nav { flex: 1; overflow-y: auto; min-height: 0; }
+.brand-lockup, .login-brand { display: flex; align-items: center; gap: var(--sp-3); }
+.brand-lockup strong, .brand-lockup span { display: block; }
+.brand-lockup strong { font-size: var(--fs-base); letter-spacing: .01em; }
+.brand-lockup span { color: var(--color-sidebar-muted); font-size: var(--fs-xs); margin-top: 3px; }
+.brand-mark { width: 34px; height: 34px; display: grid; place-items: center; background: var(--color-primary-soft); color: var(--color-primary); font: var(--fw-medium) var(--fs-xs) var(--font-mono); letter-spacing: -.04em; border-radius: var(--r-sm); }
+.workspace-label, .eyebrow { color: var(--color-sidebar-muted); text-transform: uppercase; font: var(--fw-medium) var(--fs-xs) var(--font-mono); letter-spacing: .12em; }
+.workspace-label { margin: var(--sp-7) var(--sp-3) var(--sp-2); }
+.primary-nav { display: grid; gap: var(--sp-1); }
+.nav-group { display: grid; gap: var(--sp-1); }
+.nav-item { color: var(--color-sidebar-text); text-decoration: none; padding: var(--sp-3); display: flex; gap: var(--sp-3); align-items: center; font-size: var(--fs-sm); border-left: 2px solid transparent; border-radius: 0 var(--r-sm) var(--r-sm) 0; }
+.nav-item:hover, .nav-item.active { color: var(--color-on-primary); background: var(--color-sidebar-hover); border-left-color: var(--color-sidebar-accent); }
+.nav-item:focus-visible { outline-offset: -2px; }
+.nav-icon { width: 22px; height: 22px; flex: none; display: grid; place-items: center; color: var(--color-sidebar-muted); }
+.nav-item:hover .nav-icon, .nav-item.active .nav-icon { color: var(--color-sidebar-accent); }
+.nav-note { margin: var(--sp-5) var(--sp-3) 0; color: var(--color-sidebar-muted); font-size: var(--fs-xs); line-height: 1.55; }
+.sidebar-foot { flex-shrink: 0; margin-top: auto; border-top: 1px solid var(--color-sidebar-border); padding-top: var(--sp-4); }
+.account-block { display: flex; align-items: center; gap: var(--sp-2); }
+.avatar { width: 30px; height: 30px; background: var(--color-primary-soft); color: var(--color-primary); display: grid; place-items: center; font-weight: var(--fw-bold); font-size: var(--fs-xs); border-radius: 50%; }
+.account-copy strong, .account-copy span { display: block; }
+.account-copy strong { font-size: var(--fs-sm); }
+.account-copy span { color: var(--color-sidebar-muted); font-size: var(--fs-xs); margin-top: 3px; }
+.logout-button { display: inline-flex; align-items: center; gap: var(--sp-2); border: 0; background: transparent; color: var(--color-sidebar-text); padding: var(--sp-4) 0 0; font-size: var(--fs-sm); }
+.logout-button:hover { color: var(--color-on-primary); }
+
+/* Top bar and drawer controls: only shown at tablet width and below (see the 850px block). */
+.shell-topbar, .sidebar-close { display: none; }
+.shell-topbar { align-items: center; gap: var(--sp-3); min-height: 56px; padding: 0 var(--sp-4); background: var(--color-sidebar); color: var(--color-sidebar-text); position: sticky; top: 0; z-index: var(--z-sticky); }
+.shell-menu-button, .sidebar-close { width: var(--control-h); height: var(--control-h); align-items: center; justify-content: center; border: 1px solid var(--color-sidebar-border); border-radius: var(--r-md); background: transparent; color: var(--color-sidebar-text); }
+.shell-menu-button { display: inline-flex; }
+.shell-menu-button:hover, .sidebar-close:hover { background: var(--color-sidebar-hover); color: var(--color-on-primary); }
+.shell-topbar .brand-home-link { display: inline-flex; align-items: center; }
+.drawer-backdrop { display: none; }
+
+/* StockBill product lockup (branding/BRAND.md). */
+.sb-lockup { display: inline-flex; align-items: center; gap: var(--sp-2); }
+.sb-icon { display: block; flex: none; }
+.sb-wordmark { font-family: var(--font-brand); font-weight: var(--fw-semibold); letter-spacing: -0.02em; line-height: 1; }
+.sb-lockup-light .sb-stock { color: var(--sb-ink); }
+.sb-lockup-light .sb-bill { color: var(--sb-teal); }
+.sb-lockup-dark .sb-stock { color: var(--color-on-primary); }
+.sb-lockup-dark .sb-bill { color: var(--sb-amber); }
+.sidebar-brand { display: flex; flex-direction: column; gap: 6px; min-width: 0; }
+/* The sidebar's older rule ".brand-lockup span { display: block; font-size: 11px; ... }" must not
+   reach inside the StockBill lockup: keep icon + wordmark on one line at the brand size. */
+.brand-lockup .sb-lockup { display: inline-flex; margin-top: 0; }
+.brand-lockup .sb-wordmark { display: inline; margin-top: 0; color: inherit; }
+.brand-lockup .sb-wordmark > span { display: inline; margin-top: 0; font-size: inherit; }
+.brand-lockup .sidebar-shop-name { margin-top: 0; font-size: var(--fs-sm); color: var(--color-sidebar-text); }
+.sidebar-shop-name { color: var(--color-sidebar-text); font-size: var(--fs-sm); line-height: 1.3; padding-left: 38px; overflow-wrap: anywhere; }
+.brand-home-link { text-decoration: none; color: inherit; cursor: pointer; border-radius: var(--r-sm); transition: opacity 0.15s ease; }
+.brand-home-link:hover { opacity: 0.92; }
+
+/* Main column and page header */
+.main-content { min-width: 0; padding: var(--sp-8) clamp(var(--sp-5), 5vw, 72px); height: 100vh; overflow-y: auto; }
+.page-section { max-width: 1260px; margin: 0 auto; }
+.page-header { display: flex; align-items: flex-start; justify-content: space-between; gap: var(--sp-5); margin-bottom: var(--sp-7); }
+.page-header .eyebrow { color: var(--color-text-muted); margin: 0 0 var(--sp-3); }
+.page-header h1 { font-size: var(--fs-2xl); letter-spacing: -.02em; margin: 0; font-weight: var(--fw-semibold); color: var(--color-text); }
+.page-subtitle { color: var(--color-text-muted); margin: var(--sp-2) 0 0; font-size: var(--fs-base); }
+.page-header-actions { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-2); }
+
+/* Login */
+.login-page { min-height: 100vh; display: grid; grid-template-columns: minmax(360px, 520px) 1fr; background: var(--color-bg); }
+.login-panel { width: min(100%, 420px); justify-self: end; align-self: center; padding: 44px; background: var(--color-surface); border: 1px solid var(--color-border); border-radius: var(--r-lg); }
+.login-brand { color: var(--color-primary-hover); font-weight: var(--fw-bold); font-size: var(--fs-base); }
+.login-heading { margin: 90px 0 35px; }
+.login-heading .eyebrow { color: var(--color-text-muted); margin-bottom: var(--sp-4); }
+.login-heading h1 { margin: 0; color: var(--color-text); font-size: var(--fs-2xl); line-height: 1.15; letter-spacing: -.03em; }
+.login-heading p:last-child { color: var(--color-text-muted); font-size: var(--fs-base); line-height: 1.55; margin: var(--sp-4) 0 0; }
+.login-form { display: grid; gap: var(--sp-4); }
+.login-form input { padding: var(--sp-3); }
+.login-form .status-message { margin: 0; }
+.security-note { color: var(--color-text-subtle); font-size: var(--fs-xs); line-height: 1.5; margin: var(--sp-6) 0 0; }
+.login-aside { align-self: center; max-width: 520px; padding: 60px; color: var(--color-primary-soft); background: var(--color-primary-hover); min-height: 100vh; display: flex; flex-direction: column; justify-content: center; }
+.aside-rule { width: 45px; height: 3px; background: var(--color-accent); margin-bottom: var(--sp-6); }
+.login-aside .eyebrow { color: var(--color-sidebar-accent); }
+.login-aside h2 { font-size: clamp(var(--fs-2xl), 4vw, 2.75rem); line-height: 1.1; letter-spacing: -.04em; max-width: 470px; margin: var(--sp-6) 0; color: var(--color-on-primary); }
+.login-aside > p:not(.eyebrow) { max-width: 370px; color: var(--color-primary-border); line-height: 1.6; }
+.aside-stats { display: flex; gap: var(--sp-7); margin-top: 70px; color: var(--color-primary-border); font: var(--fs-xs) var(--font-mono); }
+.aside-stats strong { color: var(--color-on-primary); display: block; font-size: var(--fs-xl); margin-bottom: var(--sp-2); }
+.loading-screen { min-height: 100vh; display: grid; place-items: center; color: var(--color-text-muted); font-size: var(--fs-sm); }
+
+/* Page loading skeleton fallback */
+.page-loading-skeleton { padding: var(--sp-8) 0; display: flex; flex-direction: column; gap: var(--sp-5); max-width: 1260px; margin: 0 auto; }
+.skeleton-bar { background: var(--color-border); border-radius: var(--r-sm); animation: pulse-skeleton 1.5s ease-in-out infinite; }
+.skeleton-title { width: 240px; height: 38px; }
+.skeleton-subtitle { width: 380px; height: 16px; }
+.skeleton-table { width: 100%; height: 320px; }
+@keyframes pulse-skeleton { 0%, 100% { opacity: 0.55; } 50% { opacity: 0.95; } }
+
+@media (max-width: 850px) {
+  .app-shell { height: auto; overflow: visible; grid-template-columns: 1fr; }
+  .shell-topbar { display: flex; }
+  html.env-banner-on .shell-topbar { top: var(--env-banner-h); }
+  /* Sidebar becomes an off-canvas drawer; closed state is hidden from keyboard and screen readers. */
+  .sidebar { position: fixed; top: 0; left: 0; bottom: 0; z-index: var(--z-drawer); width: min(300px, 86vw); height: 100vh; height: 100dvh; padding: var(--sp-5) var(--sp-4) var(--sp-4); transform: translateX(-100%); visibility: hidden; transition: transform .2s ease, visibility 0s linear .2s; box-shadow: var(--shadow-lg); }
+  html.env-banner-on .sidebar { top: var(--env-banner-h); height: calc(100vh - var(--env-banner-h)); height: calc(100dvh - var(--env-banner-h)); }
+  .app-shell.drawer-open .sidebar { transform: none; visibility: visible; transition: transform .2s ease, visibility 0s; }
+  .drawer-backdrop { display: block; position: fixed; inset: 0; z-index: calc(var(--z-drawer) - 1); border: 0; background: var(--color-overlay); }
+  .sidebar-close { display: inline-flex; position: absolute; top: var(--sp-3); right: var(--sp-3); }
+  .workspace-label { margin-top: var(--sp-5); }
+  .main-content { height: auto; overflow: visible; padding: var(--sp-6) var(--sp-4); }
+  .login-page { grid-template-columns: 1fr; }
+  .login-panel { justify-self: center; padding: var(--sp-7) var(--sp-6); }
+  .login-heading { margin-top: 65px; }
+  .login-aside { display: none; }
+}
+@media (max-width: 560px) {
+  .page-header { flex-direction: column; align-items: stretch; gap: var(--sp-4); margin-bottom: var(--sp-5); }
+  .page-header h1 { font-size: var(--fs-xl); }
+  .page-header-actions { width: 100%; }
+  .page-header-actions > .btn { flex: 1 1 auto; }
+  .login-panel { border: 0; min-height: 100vh; width: 100%; padding: var(--sp-6) var(--sp-5); }
+  .login-heading { margin: var(--sp-7) 0 var(--sp-5); }
+}
+
+/* The drawer controls never print. */
+@media print {
+  .shell-topbar, .drawer-backdrop { display: none !important; }
+}

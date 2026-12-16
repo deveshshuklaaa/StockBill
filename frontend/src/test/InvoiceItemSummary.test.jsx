@@ -330,8 +330,8 @@ describe('Item-wise Summary Frontend Feature', () => {
   it('10. pagination does not lose selected IDs', async () => {
     const user = userEvent.setup()
     vi.spyOn(invoicesApi, 'fetchInvoices').mockImplementation(async (params = {}) => {
-      if (params.page === 2) return MOCK_INVOICES_P2
-      return MOCK_INVOICES_P1
+      if (params.page === 2) return { ...MOCK_INVOICES_P2, count: 60 }
+      return { ...MOCK_INVOICES_P1, count: 60 }
     })
 
     mountInvoicesPage()
@@ -344,7 +344,7 @@ describe('Item-wise Summary Frontend Feature', () => {
     expect(screen.getByText('Selected: 1 invoice')).toBeInTheDocument()
 
     // Navigate to page 2
-    const nextBtn = screen.getByRole('button', { name: 'Next →' })
+    const nextBtn = screen.getByRole('button', { name: /Next/ })
     await user.click(nextBtn)
 
     await waitFor(() => {
@@ -359,7 +359,7 @@ describe('Item-wise Summary Frontend Feature', () => {
     expect(screen.getByText('Selected: 2 invoices')).toBeInTheDocument()
 
     // Navigate back to page 1
-    const prevBtn = screen.getByRole('button', { name: '← Previous' })
+    const prevBtn = screen.getByRole('button', { name: /Prev/ })
     await user.click(prevBtn)
 
     await waitFor(() => {

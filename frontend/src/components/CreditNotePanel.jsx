@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react'
 import { apiErrorMessage } from '../api/client'
 import { useToast } from './Toast'
+import { Field, Icon } from './ui'
 import { createCreditNote } from '../api/invoices'
 import { fetchWarehouses } from '../api/warehouses'
 import { formatQuantityWithUnit } from '../utils/format'
@@ -45,6 +46,8 @@ export default function CreditNotePanel({ invoice, onCreated, onClose }) {
     const lineItems = (invoice.line_items || [])
       .filter((line) => Number(quantities[line.id] || 0) > 0)
       .map((line) => ({ invoice_line_item: line.id, product: line.product, quantity: Number(quantities[line.id]) }))
+    const tooMany = (invoice.line_items || []).find((line) => Number(quantities[line.id] || 0) > Number(line.base_quantity))
+    if (tooMany) { showError(`Return quantity for ${tooMany.product_name} cannot exceed the billed quantity.`); return }
     if (!lineItems.length) { showError('Enter a return quantity on at least one line.'); return }
     setBusy(true)
     setError('')
@@ -61,35 +64,37 @@ export default function CreditNotePanel({ invoice, onCreated, onClose }) {
   }
 
   return (
-    <div className="record-form" style={{ marginBottom: 16 }}>
+    <div className="record-form">
       <div className="form-heading"><div><p className="eyebrow">Sales return</p><h2>Issue credit note</h2></div></div>
-      {error && <p className="field-help" role="alert" style={{ color: 'var(--red)', fontSize: 12 }}>{error}</p>}
-      <table className="data-table" style={{ marginBottom: 12 }}>
-        <thead><tr><th>Item</th><th>Billed</th><th>Return qty (pieces)</th></tr></thead>
-        <tbody>
-          {(invoice.line_items || []).map((line) => (
-            <tr key={line.id}>
-              <td>{line.product_name}</td>
-              <td>{formatQuantityWithUnit(line.base_quantity, line.base_unit_snapshot || 'piece')}</td>
-              <td>
-                <input
-                  type="number"
-                  min="0"
-                  step="any"
-                  max={line.base_quantity}
-                  aria-label={`Return quantity for ${line.product_name}`}
-                  value={quantities[line.id] ?? ''}
-                  onChange={(e) => setQuantities((q) => ({ ...q, [line.id]: e.target.value }))}
-                  style={{ width: 110 }}
-                />
-              </td>
-            </tr>
-          ))}
-        </tbody>
-      </table>
-      <div className="form-grid">
-        <label>
-          Returned stock goes to
+      {error && <p className="field-help text-danger" role="alert">{error}</p>}
+      <div className="table-scroll mb-4">
+        <table className="data-table">
+          <thead><tr><th>Item</th><th>Billed</th><th>Return qty (pieces)</th></tr></thead>
+          <tbody>
+            {(invoice.line_items || []).map((line) => (
+              <tr key={line.id}>
+                <td>{line.product_name}</td>
+                <td>{formatQuantityWithUnit(line.base_quantity, line.base_unit_snapshot || 'piece')}</td>
+                <td>
+                  <input
+                    type="number"
+                    min="0"
+                    step="any"
+                    max={line.base_quantity}
+                    placeholder="0"
+                    className="credit-qty-input"
+                    aria-label={`Return quantity for ${line.product_name}`}
+                    value={quantities[line.id] ?? ''}
+                    onChange={(e) => setQuantities((q) => ({ ...q, [line.id]: e.target.value }))}
+                  />
+                </td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+      <div className="form-grid form-grid-2">
+        <Field label="Returned stock goes to">
           <select value={destination} onChange={(e) => setDestination(e.target.value)} aria-label="Return destination warehouse">
             <option value="">Main (default)</option>
             {options.map((w) => (
@@ -98,16 +103,15 @@ export default function CreditNotePanel({ invoice, onCreated, onClose }) {
               </option>
             ))}
           </select>
-        </label>
-        <label style={{ gridColumn: 'span 3' }}>
-          Reason
+        </Field>
+        <Field label="Reason">
           <input value={reason} onChange={(e) => setReason(e.target.value)} placeholder="e.g. Route 1 damaged pile" aria-label="Credit note reason" />
-        </label>
+        </Field>
       </div>
       <p className="field-help">Damaged goods: choose the Damaged / Quarantine warehouse. They are held there for 1:1 supplier replacement and are not counted as sellable stock.</p>
       <div className="form-actions">
-        <button type="button" className="quiet-button" onClick={onClose}>Close</button>
-        <button type="button" className="primary-button" onClick={submit} disabled={busy}>{busy ? 'Saving...' : 'Create credit note'}</button>
+        <button type="button" className="btn btn-ghost" onClick={onClose}>Close</button>
+        <button type="button" className="btn btn-primary" onClick={submit} disabled={busy} aria-busy={busy || undefined}><Icon name="check" /> {busy ? 'Saving...' : 'Create credit note'}</button>
       </div>
     </div>
   )

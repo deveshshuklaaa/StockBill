@@ -1,3 +1,4 @@
+import StockBillLogo from './StockBillLogo'
 import { formatQuantityWithUnit, formatStockWithBoxes } from '../utils/format'
 
 /**
@@ -30,57 +31,37 @@ export default function ItemSummaryPrintDocument({
     >
       {/* Print Document Header */}
       <header className="item-summary-print-header">
-        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', borderBottom: '2px solid #274b38', paddingBottom: '10px', marginBottom: '14px' }}>
+        <div className="print-head-row">
           <div>
-            <h1
-              className="print-company-title"
-              style={{ margin: 0, color: '#1e382b', fontSize: '22px', fontWeight: 800, letterSpacing: '0.04em' }}
-            >
-              {businessName}
-            </h1>
-            <h2
-              className="print-report-title"
-              style={{ margin: '4px 0 0', color: '#274b38', fontSize: '15px', fontWeight: 700, letterSpacing: '0.06em' }}
-            >
-              ITEM-WISE SUMMARY
-            </h2>
+            <h1 className="print-company-title">{businessName}</h1>
+            <h2 className="print-report-title">ITEM-WISE SUMMARY</h2>
           </div>
-          <div style={{ textAlign: 'right', fontSize: '11px', color: '#4a5d52' }}>
+          <div className="print-head-meta">
             <div><strong>Generated:</strong> {generatedAt || new Date().toLocaleString('en-IN', { dateStyle: 'medium', timeStyle: 'short' })}</div>
             <div><strong>Invoices:</strong> {invoiceCount} selected</div>
           </div>
         </div>
 
         {/* Invoices metadata & authoritative aggregation note */}
-        <div
-          className="print-meta-box"
-          style={{
-            background: '#f4f7f4',
-            border: '1px solid #d4ded6',
-            borderRadius: '4px',
-            padding: '8px 12px',
-            fontSize: '11px',
-            marginBottom: '14px',
-          }}
-        >
-          <div style={{ marginBottom: '4px' }}>
-            <span style={{ color: '#55695e', fontWeight: 600 }}>Selected Invoices: </span>
-            <span style={{ color: '#1e382b', fontWeight: 700 }}>{displayInvoices}</span>
+        <div className="print-meta-box">
+          <div className="print-meta-line">
+            <span className="print-meta-label">Selected Invoices: </span>
+            <span className="print-meta-value">{displayInvoices}</span>
           </div>
-          <p style={{ margin: 0, color: '#4a5d52', fontStyle: 'italic' }}>
+          <p className="print-meta-note">
             Authoritative aggregation across all selected posted invoices. Quantities reflect base inventory units.
           </p>
         </div>
       </header>
 
       {/* Main Aggregated Table */}
-      <table className="print-table" style={{ width: '100%', borderCollapse: 'collapse' }}>
+      <table className="print-table">
         <thead>
-          <tr style={{ background: '#f2f6f3' }}>
-            <th style={{ width: '40px', textAlign: 'center' }}>#</th>
-            <th style={{ textAlign: 'left' }}>Product Name</th>
-            <th style={{ textAlign: 'right', width: '100px' }}>MRP</th>
-            <th style={{ textAlign: 'right', width: '180px' }}>Total Quantity</th>
+          <tr>
+            <th className="print-col-index">#</th>
+            <th className="print-col-name">Product Name</th>
+            <th className="print-col-mrp">MRP</th>
+            <th className="print-col-qty">Total Quantity</th>
           </tr>
         </thead>
         <tbody>
@@ -90,18 +71,10 @@ export default function ItemSummaryPrintDocument({
 
             return (
               <tr key={item.product_id || idx}>
-                <td style={{ textAlign: 'center', color: '#687e71', fontSize: '11px' }}>
-                  {idx + 1}
-                </td>
-                <td style={{ textAlign: 'left' }}>
-                  <strong style={{ color: '#1e382b', fontSize: '12px' }}>{item.product_name}</strong>
-                </td>
-                <td style={{ textAlign: 'right', whiteSpace: 'nowrap', fontSize: '12px' }}>
-                  {mrpFormatted}
-                </td>
-                <td style={{ textAlign: 'right', whiteSpace: 'nowrap', fontWeight: 600, fontSize: '12px' }}>
-                  {totalQtyFormatted}
-                </td>
+                <td className="print-col-index print-index">{idx + 1}</td>
+                <td className="print-col-name"><strong>{item.product_name}</strong></td>
+                <td className="print-col-mrp">{mrpFormatted}</td>
+                <td className="print-col-qty"><strong>{totalQtyFormatted}</strong></td>
               </tr>
             )
           })}
@@ -109,27 +82,27 @@ export default function ItemSummaryPrintDocument({
       </table>
 
       {/* Summary Totals & Signature Line */}
-      <footer className="item-summary-print-footer" style={{ marginTop: '16px', paddingTop: '10px', borderTop: '2px solid #274b38' }}>
-        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', flexWrap: 'nowrap' }}>
+      <footer className="item-summary-print-footer">
+        <div className="print-foot-row">
           <div>
-            <div style={{ fontSize: '12px', color: '#1e382b', marginBottom: '4px' }}>
+            <div className="print-foot-line">
               <span>Total Products: </span>
               <strong>{items.length}</strong>
             </div>
-            <div style={{ fontSize: '13px', color: '#1e382b' }}>
+            <div className="print-foot-total">
               <span>Total Base Quantity: </span>
-              <strong style={{ fontSize: '14px', color: '#1e382b' }}>
-                {formatQuantityWithUnit(totalBaseQty, 'piece')}
-              </strong>
+              <strong>{formatQuantityWithUnit(totalBaseQty, 'piece')}</strong>
             </div>
           </div>
 
-          <div style={{ textAlign: 'center', minWidth: '180px' }}>
-            <div style={{ borderBottom: '1px solid #728477', height: '36px', marginBottom: '6px' }}></div>
-            <span style={{ fontSize: '10px', color: '#55695e', textTransform: 'uppercase', letterSpacing: '0.06em' }}>
-              Verified By / Signature
-            </span>
+          <div className="print-signature">
+            <div className="print-signature-line" />
+            <span>Verified By / Signature</span>
           </div>
+        </div>
+        <div className="print-brand">
+          <span>Generated with</span>
+          <StockBillLogo iconSize={16} textSize={12} />
         </div>
       </footer>
     </div>

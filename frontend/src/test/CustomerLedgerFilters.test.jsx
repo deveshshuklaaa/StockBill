@@ -67,7 +67,7 @@ describe('Customer ledger back control', () => {
     const user = userEvent.setup()
     mount(['/reports/customer-sales', '/customers/21'], 1)
     await screen.findByRole('heading', { name: 'Test Customer' })
-    await user.click(screen.getByRole('button', { name: '← Back' }))
+    await user.click(screen.getByRole('button', { name: 'Back' }))
     expect(await screen.findByText('Customer sales report page')).toBeInTheDocument()
   })
 
@@ -76,7 +76,7 @@ describe('Customer ledger back control', () => {
     const user = userEvent.setup()
     mount(['/customers/21'], 0)
     await screen.findByRole('heading', { name: 'Test Customer' })
-    await user.click(screen.getByRole('button', { name: '← Back' }))
+    await user.click(screen.getByRole('button', { name: 'Back' }))
     expect(await screen.findByText('Customers list page')).toBeInTheDocument()
   })
 
@@ -85,7 +85,7 @@ describe('Customer ledger back control', () => {
     const user = userEvent.setup()
     mount(['/customers/21'], 0)
     await screen.findByRole('heading', { name: 'Test Customer' })
-    await user.click(screen.getByRole('button', { name: '← Back' }))
+    await user.click(screen.getByRole('button', { name: 'Back' }))
     expect(await screen.findByText('Customers list page')).toBeInTheDocument()
   })
 })

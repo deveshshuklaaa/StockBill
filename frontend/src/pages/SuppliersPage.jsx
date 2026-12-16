@@ -3,7 +3,14 @@ import { Link } from 'react-router-dom'
 import { apiErrorMessage } from '../api/client'
 import { fetchSuppliers, createSupplier, updateSupplier } from '../api/suppliers'
 import StatusMessage from '../components/StatusMessage'
+import { useToast } from '../components/Toast'
+import { EmptyState, Field, Icon, PageHeader, Pagination, Spinner, StatusBadge } from '../components/ui'
 import { useAuth } from '../context/AuthContext'
+import { useDebouncedValue } from '../hooks/useDebouncedValue'
+import { mapFieldErrors } from '../utils/formErrors'
+import { gstin as gstinRule, gstinMatchesState, contactPhone, keepSaved, required, stateCode as stateCodeRule, validateForm } from '../utils/validators'
+
+const PAGE_SIZE = 25
 
 function rows(data) { return Array.isArray(data) ? data : data?.results || [] }
 
@@ -12,30 +19,42 @@ const emptySupplier = {
   address: '', state: '', state_code: '',
 }
 
+// A GSTIN already on file is not re-validated until the user changes it, so
+// legacy records can still have their other details edited.
+function supplierRules(savedGstin = '', savedContact = '') {
+  return {
+    name: [required],
+    contact_info: [keepSaved(savedContact, contactPhone)],
+    gstin: [(v) => (typeof v === 'string' && v.toUpperCase() === String(savedGstin || '').toUpperCase() ? null : gstinRule(typeof v === 'string' ? v.toUpperCase() : v))],
+    state_code: [stateCodeRule, (v, values) => gstinMatchesState(values.gstin?.toUpperCase?.(), v)],
+  }
+}
+
+// Field order matters: the first failing field gets focus.
+const FIELD_ORDER = ['name', 'contact_info', 'gstin', 'state', 'state_code', 'address']
+
 export default function SuppliersPage() {
   const { user } = useAuth()
+  const toast = useToast()
   const isAdmin = user?.role === 'admin'
   const [suppliers, setSuppliers] = useState([])
   const [searchInput, setSearchInput] = useState('')
-  const [search, setSearch] = useState('')
+  const search = useDebouncedValue(searchInput.trim(), 300)
   const [activeFilter, setActiveFilter] = useState('')
   const [page, setPage] = useState(1)
   const [total, setTotal] = useState(0)
-  const [hasNext, setHasNext] = useState(false)
-  const [hasPrevious, setHasPrevious] = useState(false)
   const [busy, setBusy] = useState(true)
   const [error, setError] = useState('')
   const latestLoad = useRef(0)
 
   const [form, setForm] = useState(emptySupplier)
+  const [fieldErrors, setFieldErrors] = useState({})
+  const [formError, setFormError] = useState('')
   const [editing, setEditing] = useState(null)
+  const [savedGstin, setSavedGstin] = useState('')
+  const [savedContact, setSavedContact] = useState('')
   const [showForm, setShowForm] = useState(false)
   const [saving, setSaving] = useState(false)
-
-  useEffect(() => {
-    const timer = setTimeout(() => { setSearch(searchInput.trim()); setPage(1) }, 300)
-    return () => clearTimeout(timer)
-  }, [searchInput])
 
   useEffect(() => {
     const requestId = ++latestLoad.current
@@ -45,8 +64,6 @@ export default function SuppliersPage() {
         if (requestId !== latestLoad.current) return
         setSuppliers(rows(data))
         setTotal(Number(data.count ?? 0))
-        setHasNext(Boolean(data.next))
-        setHasPrevious(Boolean(data.previous))
       })
       .catch((err) => {
         if (requestId !== latestLoad.current) return
@@ -61,16 +78,15 @@ export default function SuppliersPage() {
       const data = await fetchSuppliers({ page, search, isActive: activeFilter })
       setSuppliers(rows(data))
       setTotal(Number(data.count ?? 0))
-      setHasNext(Boolean(data.next))
-      setHasPrevious(Boolean(data.previous))
     } catch (err) {
       setError(apiErrorMessage(err))
     }
   }
 
-  function beginCreate() { setEditing(null); setForm(emptySupplier); setShowForm(true) }
+  function beginCreate() { setEditing(null); setSavedGstin(''); setSavedContact(''); setForm(emptySupplier); setFieldErrors({}); setFormError(''); setShowForm(true) }
   function beginEdit(supplier) {
     setEditing(supplier.id)
+    setSavedGstin(supplier.gstin || ''); setSavedContact(supplier.contact_info || '')
     setForm({
       name: supplier.name || '',
       contact_info: supplier.contact_info || '',
@@ -79,80 +95,128 @@ export default function SuppliersPage() {
       state: supplier.state || '',
       state_code: supplier.state_code || '',
     })
+    setFieldErrors({})
+    setFormError('')
     setShowForm(true)
   }
 
   function change(event) {
     const { name, value } = event.target
     setForm((current) => ({ ...current, [name]: value }))
+    if (fieldErrors[name]) setFieldErrors((current) => ({ ...current, [name]: '' }))
+  }
+
+  // Blur validation for one field; gstin/state_code re-check each other.
+  function checkField(event) {
+    const { name } = event.target
+    const all = validateForm(form, supplierRules(savedGstin, savedContact))
+    setFieldErrors((current) => {
+      const next = { ...current, [name]: all[name] || '' }
+      if (name === 'gstin' || name === 'state_code') next.state_code = all.state_code || ''
+      return next
+    })
   }
 
   async function save(event) {
-    event.preventDefault(); setSaving(true); setError('')
+    event.preventDefault()
+    const problems = validateForm(form, supplierRules(savedGstin, savedContact))
+    setFieldErrors(problems)
+    setFormError('')
+    const firstInvalid = FIELD_ORDER.find((name) => problems[name])
+    if (firstInvalid) {
+      document.getElementById(`supplier-${firstInvalid}`)?.focus()
+      return
+    }
+    setSaving(true)
+    const payload = { ...form, gstin: form.gstin.trim().toUpperCase(), name: form.name.trim() }
     try {
-      if (editing) await updateSupplier(editing, form)
-      else await createSupplier(form)
-      setShowForm(false); await reload()
-    } catch (err) { setError(apiErrorMessage(err)) }
-    finally { setSaving(false) }
+      if (editing) await updateSupplier(editing, payload)
+      else await createSupplier(payload)
+      setShowForm(false)
+      toast.success(editing ? 'Supplier updated.' : 'Supplier added.')
+      await reload()
+    } catch (err) {
+      const mapped = mapFieldErrors(err)
+      setFieldErrors(mapped.fieldErrors)
+      setFormError(mapped.nonFieldError || (Object.keys(mapped.fieldErrors).length ? '' : apiErrorMessage(err)))
+      toast.error(mapped.nonFieldError || 'Could not save the supplier. Check the highlighted fields.')
+      const first = FIELD_ORDER.find((name) => mapped.fieldErrors[name])
+      if (first) document.getElementById(`supplier-${first}`)?.focus()
+    } finally { setSaving(false) }
   }
 
-  const totalPages = Math.max(1, Math.ceil(total / 25))
   const filtersActive = search || activeFilter
 
   return <section className="page-section">
-    <header className="page-header">
-      <div><p className="eyebrow">Purchasing / master data</p><h1>Suppliers</h1><p className="page-subtitle">Vendor master data feeding the purchase workflow. Open a supplier for its ledger: payments, advances and the balance payable.</p></div>
-      {isAdmin && <button className="primary-button" onClick={beginCreate}>Add supplier</button>}
-    </header>
+    <PageHeader
+      eyebrow="Purchasing / master data"
+      title="Suppliers"
+      subtitle="Vendor master data feeding the purchase workflow. Open a supplier for its ledger: payments, advances and the balance payable."
+      actions={isAdmin && <button type="button" className="btn btn-primary" onClick={beginCreate}><Icon name="plus" /> Add supplier</button>}
+    />
     <StatusMessage>{error}</StatusMessage>
 
-    {showForm && isAdmin && <form className="record-form" onSubmit={save}>
-      <div className="form-heading"><div><p className="eyebrow">{editing ? 'Edit record' : 'New record'}</p><h2>{editing ? 'Update supplier' : 'Add supplier'}</h2></div><button type="button" className="quiet-button" onClick={() => setShowForm(false)}>Close</button></div>
+    {showForm && isAdmin && <form className="record-form" onSubmit={save} noValidate>
+      <div className="form-heading"><div><p className="eyebrow">{editing ? 'Edit record' : 'New record'}</p><h2>{editing ? 'Update supplier' : 'Add supplier'}</h2></div><button type="button" className="btn btn-ghost btn-sm" onClick={() => setShowForm(false)}>Close</button></div>
+      <StatusMessage>{formError}</StatusMessage>
 
-      <div className="form-grid">
-        <label>Supplier name<input name="name" value={form.name} onChange={change} required aria-required="true" /></label>
-        <label>Phone / contact<input name="contact_info" value={form.contact_info} onChange={change} /></label>
-        <label>GSTIN<input name="gstin" value={form.gstin} onChange={change} placeholder="15-character GSTIN (optional)" /></label>
-        <label>State<input name="state" value={form.state} onChange={change} /></label>
-        <label>State code<input name="state_code" value={form.state_code} onChange={change} placeholder="e.g. 27" /></label>
-        <label className="full-width">Address<textarea name="address" value={form.address} onChange={change} rows={2} /></label>
+      <div className="form-grid form-grid-3">
+        <Field label="Supplier name" required error={fieldErrors.name}>
+          <input id="supplier-name" name="name" value={form.name} onChange={change} onBlur={checkField} placeholder="e.g. Alpha Traders Pvt. Ltd." autoComplete="off" />
+        </Field>
+        <Field label="Phone / contact" error={fieldErrors.contact_info} hint="10-digit mobile number">
+          <input id="supplier-contact_info" name="contact_info" type="tel" value={form.contact_info} onChange={change} onBlur={checkField} placeholder="9876543210" />
+        </Field>
+        <Field label="GSTIN" error={fieldErrors.gstin} hint="Optional. 15 characters">
+          <input id="supplier-gstin" name="gstin" value={form.gstin} onChange={change} onBlur={checkField} placeholder="27AAPFU0939F1ZV" maxLength={15} autoCapitalize="characters" />
+        </Field>
+        <Field label="State" error={fieldErrors.state}>
+          <input id="supplier-state" name="state" value={form.state} onChange={change} placeholder="e.g. Maharashtra" />
+        </Field>
+        <Field label="State code" error={fieldErrors.state_code} hint="Two-digit GST code">
+          <input id="supplier-state_code" name="state_code" value={form.state_code} onChange={change} onBlur={checkField} placeholder="e.g. 27" maxLength={2} inputMode="numeric" />
+        </Field>
+        <Field label="Address" error={fieldErrors.address} className="form-span-all">
+          <textarea id="supplier-address" name="address" value={form.address} onChange={change} rows={2} placeholder="Shop / street, city, pincode" />
+        </Field>
       </div>
 
       <div className="form-actions">
-        <button type="button" className="quiet-button" onClick={() => setShowForm(false)}>Cancel</button>
-        <button className="primary-button" disabled={saving}>{saving ? 'Saving...' : (editing ? 'Update supplier' : 'Save supplier')}</button>
+        <button type="button" className="btn btn-ghost" onClick={() => setShowForm(false)}>Cancel</button>
+        <button type="submit" className="btn btn-primary" disabled={saving} aria-busy={saving || undefined}><Icon name="save" /> {saving ? 'Saving...' : (editing ? 'Update supplier' : 'Save supplier')}</button>
       </div>
     </form>}
 
     <div className="table-frame">
-      <div className="table-meta">
-        <span>{busy ? 'Loading suppliers...' : `${total} supplier${total === 1 ? '' : 's'}`}</span>
-        <div className="filter-row">
-          <label className="filter-field">Search<input value={searchInput} onChange={(e) => setSearchInput(e.target.value)} placeholder="Name, GSTIN, phone" aria-label="Search suppliers" /></label>
+      <div className="list-toolbar">
+        <div className="list-filters">
+          <label className="filter-field">Search<input type="search" value={searchInput} onChange={(e) => { setSearchInput(e.target.value); setPage(1) }} placeholder="Name, GSTIN, phone" aria-label="Search suppliers" /></label>
           <label className="filter-field">Status<select value={activeFilter} onChange={(e) => { setActiveFilter(e.target.value); setPage(1) }} aria-label="Filter by status"><option value="">All</option><option value="true">Active</option><option value="false">Archived</option></select></label>
         </div>
+        <div className="list-summary"><span>{busy ? 'Loading suppliers...' : `${total} supplier${total === 1 ? '' : 's'}`}</span></div>
       </div>
-      {busy ? <div className="empty-state">Loading suppliers...</div> : suppliers.length === 0 ? <div className="empty-state">{filtersActive ? 'No suppliers match your filters.' : 'No suppliers yet.'}</div> : <div className="table-scroll"><table>
-        <thead><tr><th>Supplier</th><th>Phone</th><th>GSTIN</th><th>State</th><th>Address</th><th>Status</th><th aria-label="Actions" /></tr></thead>
+      {busy ? <div className="empty-state"><Spinner label="Loading suppliers..." /></div> : suppliers.length === 0 ? (
+        <EmptyState
+          icon="truck"
+          title={filtersActive ? 'No suppliers match your filters.' : 'No suppliers yet.'}
+          action={!filtersActive && isAdmin && <button type="button" className="btn btn-primary btn-sm" onClick={beginCreate}><Icon name="plus" /> Add supplier</button>}
+        />
+      ) : <div className="table-scroll"><table>
+        <thead><tr><th>Supplier</th><th>Phone</th><th>GSTIN</th><th>State</th><th>Address</th><th>Status</th><th><span className="sr-only">Actions</span></th></tr></thead>
         <tbody>{suppliers.map((supplier) => <tr key={supplier.id} className={supplier.is_active ? '' : 'archived-row'}>
-          <td><strong><Link className="text-button" to={`/suppliers/${supplier.id}`}>{supplier.name}</Link></strong></td>
-          <td>{supplier.contact_info || '-'}</td>
-          <td>{supplier.gstin || '-'}</td>
+          <td className="col-customer"><strong><Link className="btn btn-link btn-sm" to={`/suppliers/${supplier.id}`}>{supplier.name}</Link></strong></td>
+          <td className="col-nowrap">{supplier.contact_info || '-'}</td>
+          <td className="col-nowrap">{supplier.gstin || '-'}</td>
           <td>{supplier.state || supplier.state_code || '-'}</td>
           <td className="address-cell">{supplier.address || '-'}</td>
-          <td>{supplier.is_active ? 'Active' : 'Archived'}</td>
+          <td><StatusBadge status={supplier.is_active ? 'ACTIVE' : 'ARCHIVED'} /></td>
           <td><div className="row-actions">
-            <Link className="text-button" to={`/suppliers/${supplier.id}`}>View</Link>
-            {isAdmin && <button className="text-button" onClick={() => beginEdit(supplier)}>Edit</button>}
+            <Link className="btn btn-link btn-sm" to={`/suppliers/${supplier.id}`}><Icon name="eye" size={14} /> View</Link>
+            {isAdmin && <button type="button" className="btn btn-link btn-sm" onClick={() => beginEdit(supplier)}><Icon name="edit" size={14} /> Edit</button>}
           </div></td>
         </tr>)}</tbody>
       </table></div>}
-      <div className="table-meta pager" role="navigation" aria-label="Supplier pagination">
-        <button className="pager-button" onClick={() => setPage((c) => Math.max(1, c - 1))} disabled={!hasPrevious || busy}>← Previous</button>
-        <span>Page {page} of {totalPages}{total > 0 ? ` · ${total} suppliers` : ''}</span>
-        <button className="pager-button" onClick={() => setPage((c) => c + 1)} disabled={!hasNext || busy}>Next →</button>
-      </div>
+      <Pagination page={page} count={total} pageSize={PAGE_SIZE} onPageChange={(n) => { if (!busy) setPage(n) }} />
     </div>
   </section>
 }

@@ -268,7 +268,7 @@ describe('Stock Adjustments Frontend Suite', () => {
       )
       expect(screen.getByText('+ IN')).toBeInTheDocument()
       expect(screen.getByText("Chheda's Soya Snax")).toBeInTheDocument()
-      expect(screen.getByText('+ New Adjustment')).toBeInTheDocument()
+      expect(screen.getByText('New Adjustment')).toBeInTheDocument()
     })
 
     it('hides "+ New Adjustment" button for staff users', async () => {
@@ -291,7 +291,7 @@ describe('Stock Adjustments Frontend Suite', () => {
       await waitFor(() =>
         expect(screen.getByText('Stock Adjustments')).toBeInTheDocument()
       )
-      expect(screen.queryByText('+ New Adjustment')).not.toBeInTheDocument()
+      expect(screen.queryByText('New Adjustment')).not.toBeInTheDocument()
     })
   })
 

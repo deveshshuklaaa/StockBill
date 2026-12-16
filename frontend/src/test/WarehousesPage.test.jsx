@@ -1,8 +1,9 @@
-import { render, screen, waitFor } from '@testing-library/react'
+import { render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { MemoryRouter } from 'react-router-dom'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import WarehousesPage from '../pages/WarehousesPage'
+import { ConfirmProvider } from '../hooks/useConfirm'
 import * as warehousesApi from '../api/warehouses'
 
 const useAuth = vi.hoisted(() => vi.fn(() => ({
@@ -66,7 +67,9 @@ describe('WarehousesPage', () => {
   it('renders warehouse list with active/inactive indicators and code', async () => {
     render(
       <MemoryRouter>
-        <WarehousesPage />
+        <ConfirmProvider>
+          <WarehousesPage />
+        </ConfirmProvider>
       </MemoryRouter>
     )
 
@@ -87,7 +90,9 @@ describe('WarehousesPage', () => {
     const user = userEvent.setup()
     render(
       <MemoryRouter>
-        <WarehousesPage />
+        <ConfirmProvider>
+          <WarehousesPage />
+        </ConfirmProvider>
       </MemoryRouter>
     )
 
@@ -113,7 +118,9 @@ describe('WarehousesPage', () => {
 
     render(
       <MemoryRouter>
-        <WarehousesPage />
+        <ConfirmProvider>
+          <WarehousesPage />
+        </ConfirmProvider>
       </MemoryRouter>
     )
 
@@ -130,7 +137,9 @@ describe('WarehousesPage', () => {
     const user = userEvent.setup()
     render(
       <MemoryRouter>
-        <WarehousesPage />
+        <ConfirmProvider>
+          <WarehousesPage />
+        </ConfirmProvider>
       </MemoryRouter>
     )
 
@@ -165,7 +174,9 @@ describe('WarehousesPage', () => {
     const user = userEvent.setup()
     render(
       <MemoryRouter>
-        <WarehousesPage />
+        <ConfirmProvider>
+          <WarehousesPage />
+        </ConfirmProvider>
       </MemoryRouter>
     )
 
@@ -176,7 +187,7 @@ describe('WarehousesPage', () => {
     const deactBtn = screen.getAllByRole('button', { name: /Deactivate/i })[0]
     await user.click(deactBtn)
 
-    expect(screen.getByRole('heading', { level: 3, name: /Deactivate Warehouse/i })).toBeInTheDocument()
+    expect(screen.getByRole('alertdialog', { name: /Deactivate Warehouse/i })).toBeInTheDocument()
     expect(screen.getByText(/Are you sure you want to deactivate/i)).toBeInTheDocument()
 
     const confirmBtn = screen.getByRole('button', { name: /Yes, Deactivate/i })
@@ -188,5 +199,42 @@ describe('WarehousesPage', () => {
         expect.objectContaining({ is_active: false })
       )
     })
+  })
+
+  it('blocks saving a warehouse with no name or code and shows field errors', async () => {
+    const user = userEvent.setup()
+    render(
+      <MemoryRouter>
+        <ConfirmProvider>
+          <WarehousesPage />
+        </ConfirmProvider>
+      </MemoryRouter>
+    )
+    await waitFor(() => expect(screen.getByText('Main Warehouse')).toBeInTheDocument())
+
+    await user.click(screen.getByRole('button', { name: /Add Warehouse/i }))
+    await user.click(screen.getByRole('button', { name: /Save Warehouse/i }))
+
+    expect(warehousesApi.createWarehouse).not.toHaveBeenCalled()
+    expect(screen.getAllByText('This field is required')).toHaveLength(2)
+    expect(screen.getByLabelText(/Warehouse Name/i)).toHaveAttribute('aria-invalid', 'true')
+  })
+
+  it('declining the deactivate dialog leaves the warehouse active', async () => {
+    const user = userEvent.setup()
+    render(
+      <MemoryRouter>
+        <ConfirmProvider>
+          <WarehousesPage />
+        </ConfirmProvider>
+      </MemoryRouter>
+    )
+    await waitFor(() => expect(screen.getByText('Main Warehouse')).toBeInTheDocument())
+
+    await user.click(screen.getAllByRole('button', { name: /Deactivate/i })[0])
+    await user.click(within(screen.getByRole('alertdialog')).getByRole('button', { name: 'Cancel' }))
+
+    expect(warehousesApi.updateWarehouse).not.toHaveBeenCalled()
+    expect(screen.queryByRole('alertdialog')).not.toBeInTheDocument()
   })
 })
