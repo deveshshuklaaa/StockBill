@@ -256,3 +256,10 @@ td.party-name-cell { min-width: 9rem; }
 .password-toggle { position: absolute; top: 0; right: 0; height: 100%; width: var(--control-h); display: inline-flex; align-items: center; justify-content: center; border: 0; border-radius: 0 var(--r-md) var(--r-md) 0; background: transparent; color: var(--color-text-muted); cursor: pointer; }
 .password-toggle:hover { color: var(--color-text); }
 .password-toggle:focus-visible { outline: 2px solid var(--color-primary); outline-offset: -2px; }
+
+/* New-deploy notice (UpdateGate): sits above everything, clear of the
+   mobile bottom bar. */
+.update-banner { position: fixed; left: 50%; bottom: calc(var(--sp-4) + env(safe-area-inset-bottom, 0px)); transform: translateX(-50%); z-index: var(--z-toast); display: flex; align-items: center; gap: var(--sp-3); max-width: min(560px, calc(100vw - 2 * var(--sp-4))); padding: var(--sp-3) var(--sp-4); border-radius: var(--r-lg); background: var(--color-surface); border: 1px solid var(--color-primary-border); box-shadow: var(--shadow-lg); color: var(--color-text); font-size: var(--fs-sm); }
+.update-banner > svg { flex: none; color: var(--color-primary); }
+.update-banner .btn { flex: none; }
+@media (max-width: 768px) { .update-banner { bottom: calc(84px + env(safe-area-inset-bottom, 0px)); } }

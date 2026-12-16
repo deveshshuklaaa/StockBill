@@ -8,8 +8,9 @@ import { VitePWA } from 'vite-plugin-pwa'
 // every time: invoices, stock and dues must never come from a cache.
 const pwa = VitePWA({
   registerType: 'autoUpdate',
-  // A plain <script> registers the worker; nothing in the app imports it,
-  // so a new deploy never reloads a page in the middle of a bill.
+  // A plain <script> registers the worker. The app never reloads by itself
+  // mid-bill: src/pwa/updates.js + UpdateGate switch to a new deploy at the
+  // next route change, or when the user presses Reload.
   injectRegister: 'script',
   includeAssets: ['favicon.svg', 'StockBill.ico', 'stockbill-app-icon-180.png'],
   manifest: {

@@ -14,6 +14,7 @@ import EnvironmentBanner from './components/EnvironmentBanner'
 import ProtectedRoute from './components/ProtectedRoute'
 import { AuthProvider } from './context/AuthContext'
 import { ToastProvider } from './components/Toast'
+import UpdateGate from './components/UpdateGate'
 import { ConfirmProvider } from './hooks/useConfirm'
 
 // Lazy loaded page components
@@ -71,6 +72,7 @@ function App() {
        <ConfirmProvider>
         <EnvironmentBanner />
         <BrowserRouter>
+          <UpdateGate />
           <Routes>
             <Route
               path="/login"

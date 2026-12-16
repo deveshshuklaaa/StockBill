@@ -24,9 +24,12 @@ import './styles/pages/reports.css'
 import './styles/print.css'
 import App from './App.jsx'
 import { startInstallPromptCapture } from './pwa/installPrompt'
+import { startUpdateWatch } from './pwa/updates'
 
 // Android's install prompt can fire before the signed-in shell mounts.
 startInstallPromptCapture()
+// Notice new deploys so the open app can switch to them at a safe moment.
+startUpdateWatch()
 
 createRoot(document.getElementById('root')).render(
   <StrictMode>
