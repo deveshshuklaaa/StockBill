@@ -43,6 +43,7 @@ function menuSections(isAdmin) {
       ['/reports/inventory', 'Stock valuation'], ['/reports/stock-movement', 'Stock movement'], ['/reports/top-products', 'Top products'],
       ...(isAdmin ? [['/reports/customers', 'Customer sales'], ['/reports/tax', 'GST summary'], ['/reports/profit', 'Profit']] : []),
     ] },
+    ...(isAdmin ? [{ title: 'Insights', links: [['/insights', 'Sales trends']] }] : []),
     ...(isAdmin ? [{ title: 'Settings', links: [
       ['/warehouses', 'Warehouses'], ['/settings/business', 'Business'], ['/settings/taxes', 'Taxes'], ['/audit-logs', 'Audit logs'],
     ] }] : []),

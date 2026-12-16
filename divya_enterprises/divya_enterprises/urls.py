@@ -10,6 +10,7 @@ urlpatterns = [
     path("api/", include("customers.urls")),
     path("api/", include("inventory.urls")),
     path("api/", include("billing.urls")),
+    path("api/analytics/", include("analytics.urls")),
 ]
 
 # Off in production unless ENABLE_DJANGO_ADMIN=True (settings_production).

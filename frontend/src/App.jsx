@@ -11,6 +11,7 @@ import {
   ResponsiveShell,
 } from './mobile/Responsive'
 import EnvironmentBanner from './components/EnvironmentBanner'
+import AdminRoute from './components/AdminRoute'
 import ProtectedRoute from './components/ProtectedRoute'
 import { AuthProvider } from './context/AuthContext'
 import { ToastProvider } from './components/Toast'
@@ -65,6 +66,9 @@ const TaxReportPage = lazy(() => import('./pages/reports/TaxReportPage'))
 const ProfitReportPage = lazy(() => import('./pages/reports/ProfitReportPage'))
 const TopProductsReportPage = lazy(() => import('./pages/reports/TopProductsReportPage'))
 
+// Insights (admin only)
+const InsightsPage = lazy(() => import('./pages/analytics/InsightsPage'))
+
 function App() {
   return (
     <AuthProvider>
@@ -103,6 +107,9 @@ function App() {
                 <Route path="/reports/tax" element={<TaxReportPage />} />
                 <Route path="/reports/profit" element={<ProfitReportPage />} />
                 <Route path="/reports/top-products" element={<TopProductsReportPage />} />
+                <Route element={<AdminRoute />}>
+                  <Route path="/insights" element={<InsightsPage />} />
+                </Route>
                 <Route path="/products" element={<ProductsPage />} />
                 <Route path="/products/:id/edit" element={<EditProductPage />} />
                 <Route path="/catalogue" element={<CataloguePage />} />

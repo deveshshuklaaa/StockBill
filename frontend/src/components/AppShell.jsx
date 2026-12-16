@@ -34,6 +34,9 @@ const NAV_GROUPS = [
     { to: '/reports/tax', label: 'GST Summary', icon: 'file', admin: true },
     { to: '/reports/profit', label: 'Profit', icon: 'rupee', admin: true },
   ] },
+  { label: 'Insights', admin: true, items: [
+    { to: '/insights', label: 'Sales trends', icon: 'chart', admin: true },
+  ] },
   { label: 'Catalogue', items: [
     { to: '/products', label: 'Products', icon: 'box' },
     { to: '/catalogue', label: 'Catalogue', icon: 'file' },
