@@ -2,7 +2,7 @@ import { useState } from 'react'
 import { Navigate, useNavigate } from 'react-router-dom'
 import StatusMessage from '../components/StatusMessage'
 import StockBillLogo from '../components/StockBillLogo'
-import { Field } from '../components/ui'
+import { Field, PasswordInput } from '../components/ui'
 import { useAuth } from '../context/AuthContext'
 import { required, validateForm } from '../utils/validators'
 
@@ -54,7 +54,7 @@ export default function LoginPage() {
             <input name="username" autoComplete="username" autoCapitalize="none" spellCheck={false} placeholder="Your username" value={form.username} onChange={(e) => setForm({ ...form, username: e.target.value })} />
           </Field>
           <Field label="Password" required error={errors.password}>
-            <input name="password" type="password" autoComplete="current-password" placeholder="Your password" value={form.password} onChange={(e) => setForm({ ...form, password: e.target.value })} />
+            <PasswordInput name="password" autoComplete="current-password" placeholder="Your password" value={form.password} onChange={(e) => setForm({ ...form, password: e.target.value })} />
           </Field>
           <StatusMessage>{authError}</StatusMessage>
           <button type="submit" className="btn btn-primary full-width" disabled={busy} aria-busy={busy || undefined}>{busy ? 'Signing in...' : 'Sign in'}</button>

@@ -1,5 +1,6 @@
 export { default as Icon, ICON_NAMES } from './Icon'
 export { default as Field } from './Field'
+export { default as PasswordInput } from './PasswordInput'
 export { default as StatusBadge, statusTone, prettifyStatus } from './StatusBadge'
 export { default as ConfirmDialog } from './ConfirmDialog'
 export { default as Pagination } from './Pagination'

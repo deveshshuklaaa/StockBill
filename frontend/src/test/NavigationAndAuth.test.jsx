@@ -67,7 +67,7 @@ describe('Authentication and Navigation Improvements', () => {
       )
 
       await user.type(screen.getByLabelText(/username/i), 'admin')
-      await user.type(screen.getByLabelText(/password/i), 'secret123')
+      await user.type(screen.getByLabelText(/^password/i), 'secret123')
       await user.click(screen.getByRole('button', { name: /sign in/i }))
 
       expect(mockLogin).toHaveBeenCalledWith('admin', 'secret123')
@@ -88,7 +88,7 @@ describe('Authentication and Navigation Improvements', () => {
       )
 
       await user.type(screen.getByLabelText(/username/i), 'staff1')
-      await user.type(screen.getByLabelText(/password/i), 'secret123')
+      await user.type(screen.getByLabelText(/^password/i), 'secret123')
       await user.click(screen.getByRole('button', { name: /sign in/i }))
 
       expect(mockLogin).toHaveBeenCalledWith('staff1', 'secret123')
@@ -111,7 +111,7 @@ describe('Authentication and Navigation Improvements', () => {
       )
 
       await user.type(screen.getByLabelText(/username/i), 'admin')
-      await user.type(screen.getByLabelText(/password/i), 'secret123')
+      await user.type(screen.getByLabelText(/^password/i), 'secret123')
       await user.click(screen.getByRole('button', { name: /sign in/i }))
 
       expect(mockNavigate).toHaveBeenCalledWith('/dashboard', { replace: true })
@@ -130,7 +130,7 @@ describe('Authentication and Navigation Improvements', () => {
       )
 
       await user.type(screen.getByLabelText(/username/i), 'admin')
-      await user.type(screen.getByLabelText(/password/i), 'wrongpass')
+      await user.type(screen.getByLabelText(/^password/i), 'wrongpass')
       await user.click(screen.getByRole('button', { name: /sign in/i }))
 
       expect(mockLogin).toHaveBeenCalledWith('admin', 'wrongpass')
@@ -143,13 +143,26 @@ describe('Authentication and Navigation Improvements', () => {
     it('marks both fields as required with placeholders and autocomplete hints', () => {
       render(<MemoryRouter><LoginPage /></MemoryRouter>)
       const username = screen.getByLabelText(/username/i)
-      const password = screen.getByLabelText(/password/i)
+      const password = screen.getByLabelText(/^password/i)
       expect(username).toBeRequired()
       expect(password).toBeRequired()
       expect(username).toHaveAttribute('autocomplete', 'username')
       expect(password).toHaveAttribute('autocomplete', 'current-password')
       expect(username).toHaveAttribute('placeholder')
       expect(password).toHaveAttribute('placeholder')
+    })
+
+    it('shows and hides the password with the eye toggle', async () => {
+      const user = userEvent.setup()
+      render(<MemoryRouter><LoginPage /></MemoryRouter>)
+      const password = screen.getByLabelText(/^password/i)
+      await user.type(password, 'secret')
+      expect(password).toHaveAttribute('type', 'password')
+      await user.click(screen.getByRole('button', { name: 'Show password' }))
+      expect(password).toHaveAttribute('type', 'text')
+      expect(password).toHaveValue('secret')
+      await user.click(screen.getByRole('button', { name: 'Hide password' }))
+      expect(password).toHaveAttribute('type', 'password')
     })
 
     it('does not call login with empty fields and says what is missing', async () => {

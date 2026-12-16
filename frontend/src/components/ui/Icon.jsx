@@ -1,6 +1,6 @@
 import {
   AlertTriangle, ArrowLeft, BarChart3, Box, Calendar, Check, ChevronDown, ChevronLeft, ChevronRight,
-  Download, Eye, FileText, Filter, Home, IndianRupee, Info, LogOut, Menu, Pencil, Plus, Printer,
+  Download, Eye, EyeOff, FileText, Filter, Home, IndianRupee, Info, LogOut, Menu, Pencil, Plus, Printer,
   Receipt, RefreshCw, Save, Search, Settings, Trash2, Truck, Upload, Users, Warehouse, X,
 } from 'lucide-react'
 
@@ -13,6 +13,7 @@ const ICONS = {
   upload: Upload,
   print: Printer,
   eye: Eye,
+  'eye-off': EyeOff,
   x: X,
   check: Check,
   alert: AlertTriangle,

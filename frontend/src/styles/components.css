@@ -249,3 +249,10 @@ td .btn-link { white-space: normal; text-align: left; justify-content: flex-star
 td > .table-actions, td > .row-actions, td > .row-actions-end { gap: var(--sp-1); }
 td > .table-actions .btn-sm, td > .row-actions .btn-sm, td > .row-actions-end .btn-sm { padding-inline: var(--sp-2); }
 td.party-name-cell { min-width: 9rem; }
+
+/* Password field with a show/hide toggle inside its right edge. */
+.password-input { position: relative; display: block; }
+.password-input input { width: 100%; padding-right: calc(var(--control-h) + var(--sp-1)); }
+.password-toggle { position: absolute; top: 0; right: 0; height: 100%; width: var(--control-h); display: inline-flex; align-items: center; justify-content: center; border: 0; border-radius: 0 var(--r-md) var(--r-md) 0; background: transparent; color: var(--color-text-muted); cursor: pointer; }
+.password-toggle:hover { color: var(--color-text); }
+.password-toggle:focus-visible { outline: 2px solid var(--color-primary); outline-offset: -2px; }
