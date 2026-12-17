@@ -1,9 +1,13 @@
 import { useCallback, useEffect, useState } from 'react'
 import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom'
+import { fetchCustomerCreditRisk, fetchCustomerInsights } from '../api/analytics'
 import { apiErrorMessage } from '../api/client'
 import { fetchCustomer, fetchCustomerReport, recordPayment } from '../api/customers'
+import { CreditRiskBadge } from '../components/analytics/credit-risk/CreditRiskPanel'
+import SegmentBadge, { BuyingLessBadge } from '../components/analytics/SegmentBadge'
 import StatusMessage from '../components/StatusMessage'
 import { useToast } from '../components/Toast'
+import { useAuth } from '../context/AuthContext'
 import { invoiceLabel } from '../utils/format'
 import { BackIcon, PlusIcon } from './icons'
 import { Empty, money, PAYMENT_STATUS_LABELS, shortDate } from './ui'
@@ -25,6 +29,9 @@ export default function MobileCustomerDetail() {
   const [searchParams] = useSearchParams()
   const navigate = useNavigate()
   const toast = useToast()
+  const isAdmin = useAuth()?.user?.role === 'admin'
+  const [insights, setInsights] = useState(null)
+  const [creditRisk, setCreditRisk] = useState(null)
   const [customer, setCustomer] = useState(null)
   const [report, setReport] = useState(null)
   const [error, setError] = useState('')
@@ -39,6 +46,22 @@ export default function MobileCustomerDetail() {
     .catch((err) => setError(apiErrorMessage(err))), [id])
 
   useEffect(() => { load() }, [load])
+
+  // Admin-only segment badges; failures just hide the row.
+  useEffect(() => {
+    if (!isAdmin) return undefined
+    let live = true
+    fetchCustomerInsights(id).then((data) => { if (live) setInsights({ ...data, forId: id }) }).catch(() => {})
+    return () => { live = false }
+  }, [id, isAdmin])
+
+  // Admin-only credit-risk badge (medium/high only); failures just hide it.
+  useEffect(() => {
+    if (!isAdmin) return undefined
+    let live = true
+    fetchCustomerCreditRisk(id).then((data) => { if (live) setCreditRisk({ band: data.band, forId: id }) }).catch(() => {})
+    return () => { live = false }
+  }, [id, isAdmin])
 
   function goBack() {
     if (window.history.length > 1) navigate(-1)
@@ -61,6 +84,8 @@ export default function MobileCustomerDetail() {
     }
   }
 
+  const showInsightBadges = insights?.forId === id && Boolean(insights.rfm?.segment || insights.at_risk?.status === 'at_risk')
+  const showCreditBadge = creditRisk?.forId === id && (creditRisk.band === 'medium' || creditRisk.band === 'high')
   const outstanding = Number(report?.outstanding_balance || 0)
   const invoices = (report?.invoices || []).filter((inv) => inv.state !== 'CANCELLED').slice(0, RECENT_INVOICES)
 
@@ -75,6 +100,11 @@ export default function MobileCustomerDetail() {
         <h1>{report.customer_name}</h1>
         {customer?.contact_info && <a className="m-card-sub" href={`tel:${String(customer.contact_info).replace(/[^\d+]/g, '')}`}>{customer.contact_info}</a>}
       </header>
+      {isAdmin && (showInsightBadges || showCreditBadge) && <div className="m-badges" aria-label="Customer insights">
+        {showInsightBadges && insights.rfm?.segment && <SegmentBadge segment={insights.rfm.segment} />}
+        {showInsightBadges && insights.at_risk?.status === 'at_risk' && <BuyingLessBadge />}
+        {showCreditBadge && <CreditRiskBadge band={creditRisk.band} />}
+      </div>}
 
       <div className={outstanding > 0 ? 'm-balance m-balance-due' : 'm-balance'}>
         <span className="m-stat-label">Outstanding balance</span>

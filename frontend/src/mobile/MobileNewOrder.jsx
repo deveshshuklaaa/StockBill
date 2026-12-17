@@ -6,6 +6,7 @@ import { fetchProducts } from '../api/inventory'
 import { createInvoice, fetchBillingSettings } from '../api/invoices'
 import StatusMessage from '../components/StatusMessage'
 import UnsavedChangesDialog from '../components/UnsavedChangesDialog'
+import CreditRiskHint from '../components/analytics/credit-risk/CreditRiskHint'
 import { useToast } from '../components/Toast'
 import { useUnsavedChanges } from '../hooks/useUnsavedChanges'
 import { formatStockWithBoxes, invoiceLabel, variantSummary } from '../utils/format'
@@ -295,6 +296,7 @@ export default function MobileNewOrder() {
         </div>
       </div>
       {!customer.id && <p className="m-note">Walk-in sales are cash only.</p>}
+      <CreditRiskHint customerId={customer.id} active={Boolean(customer.id) && paymentType === 'credit'} />
     </div>
 
     {lines.length === 0 ? <div className="m-empty">Search above and tap a product to add it.</div> : <ul className="m-lines" aria-label="Order lines">

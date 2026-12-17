@@ -312,3 +312,6 @@ html.env-banner-on .m-order-search { top: calc(var(--m-topbar-h) + var(--m-safe-
   .m-topbar, .m-tabbar, .m-checkout, .m-install { display: none !important; }
   .m-shell { padding-bottom: 0; }
 }
+
+/* Admin-only customer insight badges (segment, buying less than usual). */
+.m-badges { display: flex; flex-wrap: wrap; gap: 8px; margin: 0 0 var(--sp-3, 12px); }

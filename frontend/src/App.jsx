@@ -11,6 +11,7 @@ import {
   ResponsiveShell,
 } from './mobile/Responsive'
 import EnvironmentBanner from './components/EnvironmentBanner'
+import AdminRoute from './components/AdminRoute'
 import ProtectedRoute from './components/ProtectedRoute'
 import { AuthProvider } from './context/AuthContext'
 import { ToastProvider } from './components/Toast'
@@ -65,6 +66,17 @@ const TaxReportPage = lazy(() => import('./pages/reports/TaxReportPage'))
 const ProfitReportPage = lazy(() => import('./pages/reports/ProfitReportPage'))
 const TopProductsReportPage = lazy(() => import('./pages/reports/TopProductsReportPage'))
 
+// Insights (admin only)
+const InsightsPage = lazy(() => import('./pages/analytics/InsightsPage'))
+const CustomerSegmentsPage = lazy(() => import('./pages/analytics/CustomerSegmentsPage'))
+const MarginsPage = lazy(() => import('./pages/analytics/MarginsPage'))
+const TopMoversPage = lazy(() => import('./pages/analytics/TopMoversPage'))
+const ReceivablesPage = lazy(() => import('./pages/analytics/ReceivablesPage'))
+const DeadStockPage = lazy(() => import('./pages/analytics/DeadStockPage'))
+const UnusualEntriesPage = lazy(() => import('./pages/analytics/UnusualEntriesPage'))
+// Staff-visible: no money fields
+const ReorderPage = lazy(() => import('./pages/analytics/ReorderPage'))
+
 function App() {
   return (
     <AuthProvider>
@@ -103,6 +115,16 @@ function App() {
                 <Route path="/reports/tax" element={<TaxReportPage />} />
                 <Route path="/reports/profit" element={<ProfitReportPage />} />
                 <Route path="/reports/top-products" element={<TopProductsReportPage />} />
+                <Route element={<AdminRoute />}>
+                  <Route path="/insights" element={<InsightsPage />} />
+                  <Route path="/insights/margins" element={<MarginsPage />} />
+                  <Route path="/insights/top-movers" element={<TopMoversPage />} />
+                  <Route path="/insights/receivables" element={<ReceivablesPage />} />
+                  <Route path="/insights/dead-stock" element={<DeadStockPage />} />
+                  <Route path="/insights/customers" element={<CustomerSegmentsPage />} />
+                  <Route path="/insights/unusual" element={<UnusualEntriesPage />} />
+                </Route>
+                <Route path="/insights/reorder" element={<ReorderPage />} />
                 <Route path="/products" element={<ProductsPage />} />
                 <Route path="/products/:id/edit" element={<EditProductPage />} />
                 <Route path="/catalogue" element={<CataloguePage />} />

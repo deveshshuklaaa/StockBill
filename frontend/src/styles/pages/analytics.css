@@ -1,0 +1,11 @@
+/* Insights / analytics pages. Colours come from tokens.css only. */
+.insights-page { min-width: 0; }
+.insights-page .table-frame { min-width: 0; overflow: hidden; }
+.trend-chart { width: 100%; min-width: 0; height: 300px; margin-top: var(--sp-4); }
+.trend-tooltip { background: var(--color-surface); border: 1px solid var(--color-border-strong); border-radius: var(--r-lg); padding: var(--sp-3) var(--sp-4); font-size: var(--fs-sm); color: var(--color-text); box-shadow: 0 2px 8px var(--color-overlay); }
+.trend-tooltip dl { display: grid; grid-template-columns: auto auto; gap: var(--sp-1) var(--sp-4); margin: var(--sp-2) 0 0; }
+.trend-tooltip dt { color: var(--color-text-muted); }
+.trend-tooltip dd { margin: 0; text-align: right; font-variant-numeric: tabular-nums; }
+@media (max-width: 560px) {
+  .trend-chart { margin-top: var(--sp-3); }
+}

@@ -26,6 +26,18 @@ describe('apiErrorMessage', () => {
     expect(apiErrorMessage(fail(400, { non_field_errors: ['This field is required.'] }))).toBe('This field is required.')
   })
 
+  it('never shows a raw HTML error page', () => {
+    const html = '<!DOCTYPE html> <html lang="en"><head><title>Page not found</title></head><body>…</body></html>'
+    const notFound = apiErrorMessage(fail(404, html))
+    expect(notFound).toMatch(/restart the server/)
+    expect(notFound).not.toMatch(/</)
+    expect(apiErrorMessage(fail(418, html))).toBe('Something went wrong. Please try again.')
+  })
+
+  it('keeps a JSON 404 detail such as "Customer not found."', () => {
+    expect(apiErrorMessage(fail(404, { detail: 'Customer not found.' }))).toBe('Customer not found.')
+  })
+
   it('keeps a string detail as-is', () => {
     expect(apiErrorMessage(fail(400, { detail: 'Invoice is already posted.' }))).toBe('Invoice is already posted.')
   })

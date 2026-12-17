@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react'
+import { lazy, Suspense, useEffect, useState } from 'react'
 import { Link, useLocation, useNavigate, useParams } from 'react-router-dom'
 import { apiErrorMessage, apiForbiddenMessage } from '../api/client'
 import {
@@ -20,6 +20,10 @@ import { useAuth } from '../context/AuthContext'
 import { mapFieldErrors } from '../utils/formErrors'
 import { invoiceLabel } from '../utils/format'
 import { maxDecimals, nonNegativeNumber, positiveNumber, required, validateForm, dateRangeErrors } from '../utils/validators'
+
+// Admin-only; lazy so Recharts never loads for staff.
+const CustomerInsightsPanel = lazy(() => import('../components/analytics/customer-panel/CustomerInsightsPanel'))
+const CreditRiskPanel = lazy(() => import('../components/analytics/credit-risk/CreditRiskPanel'))
 
 function money(value) { return `₹${Number(value || 0).toLocaleString('en-IN', { minimumFractionDigits: 2 })}` }
 
@@ -382,6 +386,10 @@ export default function CustomerDetailPage() {
           <span>Available {Number(customer.credit_limit) > 0 ? money(availableCredit) : '—'}</span>
         </div>
       </div>
+
+      {/* Admin-only Insights; lazy so Recharts never loads for staff; hidden when printing. */}
+      {isAdmin && <div className="no-print"><Suspense fallback={null}><CustomerInsightsPanel key={id} customerId={id} /></Suspense></div>}
+      {isAdmin && <div className="no-print"><Suspense fallback={null}><CreditRiskPanel key={id} customerId={id} /></Suspense></div>}
 
       {/* Customer-wise MRP Pricing Section */}
       <div className="customer-pricing-section" id="customer-pricing">

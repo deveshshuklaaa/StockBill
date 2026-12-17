@@ -34,6 +34,16 @@ const NAV_GROUPS = [
     { to: '/reports/tax', label: 'GST Summary', icon: 'file', admin: true },
     { to: '/reports/profit', label: 'Profit', icon: 'rupee', admin: true },
   ] },
+  { label: 'Insights', items: [
+    { to: '/insights', label: 'Sales trends', icon: 'chart', admin: true },
+    { to: '/insights/margins', label: 'Margins', icon: 'rupee', admin: true },
+    { to: '/insights/top-movers', label: 'Top movers', icon: 'chart', admin: true },
+    { to: '/insights/receivables', label: 'Receivables', icon: 'users', admin: true },
+    { to: '/insights/dead-stock', label: 'Dead stock', icon: 'box', admin: true },
+    { to: '/insights/customers', label: 'Customer segments', icon: 'users', admin: true },
+    { to: '/insights/reorder', label: 'Reorder suggestions', icon: 'box' },
+    { to: '/insights/unusual', label: 'Unusual entries', icon: 'file', admin: true },
+  ] },
   { label: 'Catalogue', items: [
     { to: '/products', label: 'Products', icon: 'box' },
     { to: '/catalogue', label: 'Catalogue', icon: 'file' },

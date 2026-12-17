@@ -1,0 +1,21 @@
+/* Unusual entries page. Colours come from tokens.css only. */
+.unusual-page { min-width: 0; }
+.unusual-page .table-frame { min-width: 0; overflow: hidden; }
+.unusual-chips { display: flex; flex-wrap: wrap; gap: var(--sp-2); margin-bottom: var(--sp-4); }
+.unusual-chip { min-height: 36px; padding: 0 var(--sp-3); border: 1px solid var(--color-border); border-radius: 999px; background: transparent; color: inherit; font: inherit; cursor: pointer; }
+.unusual-chip.active { border-color: var(--color-primary); font-weight: 600; }
+.unusual-chip:focus-visible { outline: 2px solid var(--color-primary); outline-offset: 2px; }
+.unusual-chip-count { color: var(--color-text-muted); }
+.unusual-list { list-style: none; margin: var(--sp-3) 0 0; padding: 0; display: grid; gap: var(--sp-3); grid-template-columns: repeat(auto-fill, minmax(min(100%, 320px), 1fr)); }
+.unusual-card { border: 1px solid var(--color-border); border-radius: var(--radius-md, 8px); padding: var(--sp-3); min-width: 0; overflow-wrap: anywhere; }
+.unusual-card-head { display: flex; flex-wrap: wrap; gap: var(--sp-2); align-items: center; justify-content: space-between; }
+.unusual-score { color: var(--color-text-muted); font-size: var(--fs-sm); }
+.unusual-reason { margin: var(--sp-2) 0; font-weight: 600; }
+.unusual-meta { display: flex; flex-wrap: wrap; gap: var(--sp-1) var(--sp-4); margin: 0; font-size: var(--fs-sm); }
+.unusual-meta dt { color: var(--color-text-muted); }
+.unusual-meta dd { margin: 0; }
+.unusual-meta > div { min-width: 0; }
+.unusual-note { color: var(--color-text-muted); font-size: var(--fs-sm); margin: var(--sp-3) 0 0; }
+.unusual-how { margin-top: var(--sp-4); }
+.unusual-how summary { cursor: pointer; font-weight: 600; }
+.unusual-how summary:focus-visible { outline: 2px solid var(--color-primary); outline-offset: 2px; }
