@@ -23,6 +23,7 @@ import { maxDecimals, nonNegativeNumber, positiveNumber, required, validateForm,
 
 // Admin-only; lazy so Recharts never loads for staff.
 const CustomerInsightsPanel = lazy(() => import('../components/analytics/customer-panel/CustomerInsightsPanel'))
+const CreditRiskPanel = lazy(() => import('../components/analytics/credit-risk/CreditRiskPanel'))
 
 function money(value) { return `₹${Number(value || 0).toLocaleString('en-IN', { minimumFractionDigits: 2 })}` }
 
@@ -388,6 +389,7 @@ export default function CustomerDetailPage() {
 
       {/* Admin-only Insights; lazy so Recharts never loads for staff; hidden when printing. */}
       {isAdmin && <div className="no-print"><Suspense fallback={null}><CustomerInsightsPanel key={id} customerId={id} /></Suspense></div>}
+      {isAdmin && <div className="no-print"><Suspense fallback={null}><CreditRiskPanel key={id} customerId={id} /></Suspense></div>}
 
       {/* Customer-wise MRP Pricing Section */}
       <div className="customer-pricing-section" id="customer-pricing">

@@ -1,8 +1,9 @@
 import { useCallback, useEffect, useState } from 'react'
 import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom'
-import { fetchCustomerInsights } from '../api/analytics'
+import { fetchCustomerCreditRisk, fetchCustomerInsights } from '../api/analytics'
 import { apiErrorMessage } from '../api/client'
 import { fetchCustomer, fetchCustomerReport, recordPayment } from '../api/customers'
+import { CreditRiskBadge } from '../components/analytics/credit-risk/CreditRiskPanel'
 import SegmentBadge, { BuyingLessBadge } from '../components/analytics/SegmentBadge'
 import StatusMessage from '../components/StatusMessage'
 import { useToast } from '../components/Toast'
@@ -30,6 +31,7 @@ export default function MobileCustomerDetail() {
   const toast = useToast()
   const isAdmin = useAuth()?.user?.role === 'admin'
   const [insights, setInsights] = useState(null)
+  const [creditRisk, setCreditRisk] = useState(null)
   const [customer, setCustomer] = useState(null)
   const [report, setReport] = useState(null)
   const [error, setError] = useState('')
@@ -50,6 +52,14 @@ export default function MobileCustomerDetail() {
     if (!isAdmin) return undefined
     let live = true
     fetchCustomerInsights(id).then((data) => { if (live) setInsights({ ...data, forId: id }) }).catch(() => {})
+    return () => { live = false }
+  }, [id, isAdmin])
+
+  // Admin-only credit-risk badge (medium/high only); failures just hide it.
+  useEffect(() => {
+    if (!isAdmin) return undefined
+    let live = true
+    fetchCustomerCreditRisk(id).then((data) => { if (live) setCreditRisk({ band: data.band, forId: id }) }).catch(() => {})
     return () => { live = false }
   }, [id, isAdmin])
 
@@ -74,6 +84,8 @@ export default function MobileCustomerDetail() {
     }
   }
 
+  const showInsightBadges = insights?.forId === id && Boolean(insights.rfm?.segment || insights.at_risk?.status === 'at_risk')
+  const showCreditBadge = creditRisk?.forId === id && (creditRisk.band === 'medium' || creditRisk.band === 'high')
   const outstanding = Number(report?.outstanding_balance || 0)
   const invoices = (report?.invoices || []).filter((inv) => inv.state !== 'CANCELLED').slice(0, RECENT_INVOICES)
 
@@ -88,9 +100,10 @@ export default function MobileCustomerDetail() {
         <h1>{report.customer_name}</h1>
         {customer?.contact_info && <a className="m-card-sub" href={`tel:${String(customer.contact_info).replace(/[^\d+]/g, '')}`}>{customer.contact_info}</a>}
       </header>
-      {isAdmin && insights?.forId === id && (insights.rfm?.segment || insights.at_risk?.status === 'at_risk') && <div className="m-badges" aria-label="Customer insights">
-        {insights.rfm?.segment && <SegmentBadge segment={insights.rfm.segment} />}
-        {insights.at_risk?.status === 'at_risk' && <BuyingLessBadge />}
+      {isAdmin && (showInsightBadges || showCreditBadge) && <div className="m-badges" aria-label="Customer insights">
+        {showInsightBadges && insights.rfm?.segment && <SegmentBadge segment={insights.rfm.segment} />}
+        {showInsightBadges && insights.at_risk?.status === 'at_risk' && <BuyingLessBadge />}
+        {showCreditBadge && <CreditRiskBadge band={creditRisk.band} />}
       </div>}
 
       <div className={outstanding > 0 ? 'm-balance m-balance-due' : 'm-balance'}>

@@ -9,7 +9,7 @@ import { ConfirmProvider } from '../hooks/useConfirm'
 
 const useAuth = vi.hoisted(() => vi.fn())
 vi.mock('../context/AuthContext', () => ({ useAuth }))
-vi.mock('../api/analytics', () => ({ fetchCustomerInsights: vi.fn() }))
+vi.mock('../api/analytics', () => ({ fetchCustomerInsights: vi.fn(), fetchCustomerCreditRisk: vi.fn(() => Promise.reject(new Error('n/a'))) }))
 // ResponsiveContainer measures 0x0 in jsdom; give it a fixed size.
 vi.mock('recharts', async (orig) => ({
   ...(await orig()),

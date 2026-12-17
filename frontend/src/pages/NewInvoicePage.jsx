@@ -10,6 +10,7 @@ import { availableInWarehouse, isMainWarehouse, saleSourceOptions } from '../uti
 import StatusMessage from '../components/StatusMessage'
 import { Field, Icon, PageHeader, Spinner } from '../components/ui'
 import UnsavedChangesDialog from '../components/UnsavedChangesDialog'
+import CreditRiskHint from '../components/analytics/credit-risk/CreditRiskHint'
 import { useUnsavedChanges } from '../hooks/useUnsavedChanges'
 import { gstinMatchesState, nonNegativeNumber, positiveNumber, stateCode } from '../utils/validators'
 import { formatNetWeight, formatQuantityWithUnit, formatStockWithBoxes, masterBoxSize } from '../utils/format'
@@ -838,6 +839,7 @@ export default function NewInvoicePage() {
                 <b>{balance === null ? 'Loading balance...' : `${money(balance)} outstanding`}</b>
               </div>
             )}
+            <CreditRiskHint customerId={customer.id} active={Boolean(customer.id) && paymentType === 'credit'} />
           </section>
           <section className="invoice-card">
             <div className="section-heading">

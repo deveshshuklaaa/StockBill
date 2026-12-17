@@ -517,3 +517,91 @@ human-readable `reason` built server-side (₹ in en-IN with 2 decimals; quantit
 - `counts` always cover **all three types** (ignoring `type`) and all flags found, not just those returned, so the UI can show per-type chip counts. `total` = the sum of the three.
 - At most **200** flags (after the `type` filter) are returned, highest score first, then put in the sort order above.
 - All fences and comparisons run in the DB (Subquery or joined percentile annotations). Python only formats the rows it returns.
+
+---
+
+# Phase 4 endpoints (credit-risk score)
+
+**Display only.** Nothing in billing reads these figures. They never block, warn inside, or change
+invoice creation or posting. The backend's existing credit-limit check is untouched. The UI labels this "Credit risk (smart rules)".
+Code: `analytics/credit_risk.py` (pure functions) and `analytics/views_credit_risk.py`. Routes are in `analytics/urls.py`.
+
+## Python contract
+- `credit_risk(customer, today=None) -> dict`: the full admin payload below, minus the envelope keys
+  added by the view. `customer` is a `Customer` instance.
+- `credit_risk_band(customer, today=None) -> str`: one of `"low"`, `"medium"`, `"high"` or `"unknown"`. It must equal
+  `credit_risk(customer)["band"]`.
+
+## Definitions (today = `timezone.localdate()`)
+- **Terms** `terms_days` = `Customer.credit_days` if > 0, else **30** (`terms_source` = `"customer"` or `"default"`).
+- **Scored invoices** = the customer's POSTED invoices with `payment_type = "credit"` and `invoice_date`
+  in [today − 364, today]. **Net value** `V` = `total_amount` − Σ `CreditNote.total_amount` with that
+  `original_invoice`. Invoices with V ≤ 0 are skipped. `due_date` = `invoice_date + terms_days`.
+- **Settlement walk** (per customer, in Python over that customer's items only, which is the same allowed exception as
+  receivables aging). Aggregate per item in the DB, then:
+  1. Debits are every POSTED invoice of the customer (any payment type and any date, valued
+     `total_amount − Σ credit notes`), `opening_balance` (when > 0, dated before everything), and debit
+     notes (dated by local `created_at`). Each starts with remaining = its value.
+  2. Each payment linked to one of the customer's own POSTED invoices applies to **that invoice** on its
+     `payment_date` (or on the invoice's date if the payment is dated earlier, because it can't settle a bill that
+     doesn't exist yet), for `amount − Σ its PaymentReversal.amount`. Any excess beyond the invoice's
+     remaining value carries forward as an on-account credit on the same date.
+  3. Other credits (payments not linked to the customer's POSTED invoice, net of their reversals, dated by `payment_date`;
+     credit notes on non-POSTED invoices, dated by local `created_at`; a negative opening balance, dated before everything) apply
+     **FIFO** to the oldest open debit (by date, then kind opening < invoice < debit note, then id) on their own date. An
+     unused credit waits and applies to debits as they arise (on the debit's date).
+  4. Process events in date order. On the same date, debits come before credits. Events dated after today are
+     treated as dated today, as `outstanding_balance` counts them.
+  4a. An invoice whose credit notes exceed its total is a zero debit. The excess is an on-account credit on the
+     invoice's date.
+  5. An invoice is **settled** on the date its remaining value reaches 0.
+- **On-time share**: for scored invoices whose `due_date` ≤ today, the value-weighted share settled
+  on or before `due_date`. `overdue_rate` = 1 − that share, computed in [0, 1]. A scored invoice not yet due is excluded.
+  `overdue_rate` is null when no scored invoice is due yet.
+- **Days to settle** `avg_days_to_settle` = the value-weighted average over scored invoices of
+  (settled date − invoice_date). An unsettled invoice uses (today − invoice_date), so unpaid bills count
+  against the customer. It is never negative.
+- **Outstanding** = `Customer.outstanding_balance` (the existing property; an advance means ≤ 0).
+
+## Score
+Three factors, each in [0, 1]:
+- `exposure` = min(max(outstanding, 0) ÷ `credit_limit`, 1) when `credit_limit` > 0. When `credit_limit` = 0 (no limit set),
+  `exposure` = 0.5 if outstanding > 0, else 0, and `exposure_source` = `"no_limit"` (otherwise `"limit"`).
+- `overdue` = `overdue_rate`.
+- `delay` = min(`avg_days_to_settle` ÷ (2 × `terms_days`), 1). Settling at twice the terms or slower gives 1.
+
+`score` = round-half-up(100 × ∛(exposure × overdue × delay)), an integer 0..100. This is the geometric mean, so
+any zero factor gives 0: nothing owed, always on time, or paid instantly all mean low risk.
+
+**Bands**: `high` when score ≥ 60, `medium` when 35..59, `low` when < 35.
+**Not enough data** → `score` null, `band` = `"unknown"`, `enough_data` false. This applies when fewer than 3 scored invoices exist, or
+`overdue_rate` is null. Factors that can be computed are still returned. The rest are null.
+
+## GET /api/analytics/customers/<id>/credit-risk/  (admin-only: `IsAdminUser`)
+404 for an unknown id. Archived customers are served.
+```json
+{"customer":{"id":4,"name":"…","credit_limit":"50000.00","credit_days":30},
+ "as_of":"2026-12-17","score":72|null,"band":"high"|"medium"|"low"|"unknown","enough_data":true,
+ "factors":{
+   "exposure":{"value":"0.840"|null,"outstanding":"42000.00","credit_limit":"50000.00","source":"limit"|"no_limit"},
+   "overdue":{"value":"0.400"|null,"invoices_due":10,"late_or_open":4,"due_value":"…","late_value":"…"},
+   "delay":{"value":"0.750"|null,"avg_days_to_settle":"45.0"|null,"terms_days":30,"terms_source":"customer"|"default"}},
+ "scored_invoices":12,
+ "reasons":["Owes 84% of the credit limit.","4 of the last 10 credit bills were paid late or are still open.",
+            "Takes 45 days on average to settle; terms are 30 days."],
+ "formula":"score = 100 × cube root(exposure × overdue × delay); high ≥ 60, medium 35–59, low < 35"}
+```
+- Factor `value`s are 3-decimal strings. `avg_days_to_settle` has 1 decimal. Money values are 2-decimal strings.
+- `late_or_open` counts due scored invoices not settled by their due date. `late_value` is their value.
+- `reasons` are plain sentences built server-side, one per factor that can be computed and is > 0, in the order
+  exposure, overdue, delay. With no limit set, the exposure reason is "No credit limit set; owes ₹X." (₹ with en-IN grouping).
+  When `band` is "unknown", the first reason is "Fewer than 3 credit bills in the last year." If there are 3 or more but
+  none is due yet, it is "No credit bill has reached its due date yet." instead.
+- Query count: constant, not growing with the number of invoices or payments.
+
+## GET /api/analytics/customers/<id>/credit-risk-band/  (staff-visible: `IsStaffUser`)
+Band only, for the New invoice hint. **No amounts, score, factors or reasons.**
+```json
+{"customer_id":4,"band":"high"|"medium"|"low"|"unknown"}
+```
+404 for an unknown id. The UI shows a hint only for `medium` and `high`, and only while a **credit** bill is being made.

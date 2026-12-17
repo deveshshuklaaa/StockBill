@@ -1,0 +1,17 @@
+.credit-risk { margin-top: var(--sp-4); padding: var(--sp-4); background: var(--color-surface); border: 1px solid var(--color-border); border-radius: var(--r-lg); min-width: 0; }
+.credit-risk-head { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-2) var(--sp-3); }
+.credit-risk-head h2 { margin: 0; font-size: var(--fs-lg, 1.125rem); }
+.credit-risk-tag { color: var(--color-text-muted); font-size: var(--fs-sm); }
+.credit-risk-score { font-weight: 600; font-variant-numeric: tabular-nums; }
+.credit-risk-error { margin: var(--sp-2) 0 0; color: var(--status-danger-text, #B42318); font-size: var(--fs-sm); }
+.credit-risk-reasons { margin: var(--sp-2) 0 0; padding-left: var(--sp-4); font-size: var(--fs-sm); }
+.credit-risk-tiles { display: grid; grid-template-columns: repeat(auto-fit, minmax(160px, 1fr)); gap: var(--sp-3); margin: var(--sp-4) 0 0; }
+.credit-risk-tile { background: var(--color-surface-alt); border-radius: var(--r-lg); padding: var(--sp-3) var(--sp-4); min-width: 0; }
+.credit-risk-tile dt { color: var(--color-text-muted); font-size: var(--fs-sm); }
+.credit-risk-tile dd { margin: var(--sp-1) 0 0; font-size: 1.125rem; font-weight: 600; font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
+.credit-risk-tile small { display: block; font-size: var(--fs-sm); font-weight: 400; color: var(--color-text-muted); }
+.credit-risk-how { margin-top: var(--sp-3); font-size: var(--fs-sm); }
+.credit-risk-how summary { cursor: pointer; color: var(--color-text-muted); }
+.credit-risk-how summary:focus-visible { outline: 2px solid var(--color-primary); outline-offset: 2px; }
+.credit-risk-how p { margin: var(--sp-2) 0 0; overflow-wrap: anywhere; }
+.credit-risk-loading { display: flex; align-items: center; gap: var(--sp-2); }

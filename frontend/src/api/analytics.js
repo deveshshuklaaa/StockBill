@@ -1,6 +1,6 @@
 import api from './client'
 
-// Read-only Insights endpoints (admin only, except fetchReorder). Empty params are not sent, so
+// Read-only Insights endpoints (admin only, except fetchReorder and fetchCreditRiskBand). Empty params are not sent, so
 // "Auto" granularity and "All warehouses" fall back to the server defaults.
 // Contract: divya_enterprises/analytics/API.md
 
@@ -64,5 +64,17 @@ export async function fetchReorder({ days = 90, safetyDays = 7, coverDays = 30, 
 
 export async function fetchAnomalies({ from = '', to = '', sensitivity = 3, type = '' } = {}) {
   const { data } = await api.get('/analytics/anomalies/', { params: compact({ from, to, sensitivity, type }) })
+  return data
+}
+
+// Credit risk (display only; never affects billing).
+export async function fetchCustomerCreditRisk(customerId) {
+  const { data } = await api.get(`/analytics/customers/${customerId}/credit-risk/`)
+  return data
+}
+
+// Staff-visible: band only, no amounts.
+export async function fetchCreditRiskBand(customerId) {
+  const { data } = await api.get(`/analytics/customers/${customerId}/credit-risk-band/`)
   return data
 }
