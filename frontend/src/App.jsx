@@ -73,6 +73,9 @@ const MarginsPage = lazy(() => import('./pages/analytics/MarginsPage'))
 const TopMoversPage = lazy(() => import('./pages/analytics/TopMoversPage'))
 const ReceivablesPage = lazy(() => import('./pages/analytics/ReceivablesPage'))
 const DeadStockPage = lazy(() => import('./pages/analytics/DeadStockPage'))
+const UnusualEntriesPage = lazy(() => import('./pages/analytics/UnusualEntriesPage'))
+// Staff-visible: no money fields
+const ReorderPage = lazy(() => import('./pages/analytics/ReorderPage'))
 
 function App() {
   return (
@@ -119,7 +122,9 @@ function App() {
                   <Route path="/insights/receivables" element={<ReceivablesPage />} />
                   <Route path="/insights/dead-stock" element={<DeadStockPage />} />
                   <Route path="/insights/customers" element={<CustomerSegmentsPage />} />
+                  <Route path="/insights/unusual" element={<UnusualEntriesPage />} />
                 </Route>
+                <Route path="/insights/reorder" element={<ReorderPage />} />
                 <Route path="/products" element={<ProductsPage />} />
                 <Route path="/products/:id/edit" element={<EditProductPage />} />
                 <Route path="/catalogue" element={<CataloguePage />} />

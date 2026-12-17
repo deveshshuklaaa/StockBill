@@ -1,0 +1,27 @@
+/* Reorder suggestions. Colours come from tokens.css only. */
+.reorder-muted { color: var(--color-text-muted); font-size: var(--fs-sm); }
+.reorder-out { color: var(--color-danger); font-weight: 600; }
+.reorder-badge { color: var(--color-text-muted); font-size: var(--fs-sm); border: 1px solid var(--color-border); border-radius: 999px; padding: 0 var(--sp-2); }
+.reorder-suggest { font-weight: 700; }
+/* Nine columns must fit the 1280 layout: let headers wrap and tighten cell padding. */
+.reorder-table th { white-space: normal; vertical-align: bottom; line-height: 1.25; }
+.reorder-table th, .reorder-table td { padding-left: var(--sp-2); padding-right: var(--sp-2); }
+.reorder-cards { display: none; list-style: none; margin: 0; padding: 0; gap: var(--sp-3); }
+.reorder-card { border: 1px solid var(--color-border); border-radius: 8px; padding: var(--sp-3); min-width: 0; }
+.reorder-card-head { display: grid; grid-template-columns: 1fr auto auto; gap: var(--sp-3); align-items: start; }
+.reorder-card-key { display: flex; flex-direction: column; align-items: flex-end; }
+.reorder-card-label { color: var(--color-text-muted); font-size: var(--fs-sm); }
+.reorder-card-big { font-size: 1.125rem; font-variant-numeric: tabular-nums; }
+.reorder-facts { display: grid; grid-template-columns: 1fr 1fr; gap: var(--sp-2) var(--sp-3); margin: var(--sp-3) 0 0; font-size: var(--fs-sm); }
+.reorder-facts dt { color: var(--color-text-muted); }
+.reorder-facts dd { margin: 0; }
+.reorder-how { margin-top: var(--sp-4); }
+.reorder-how summary { cursor: pointer; font-weight: 600; }
+.reorder-formula { color: var(--color-text-muted); }
+@media (max-width: 640px) {
+  .reorder-table-wrap { display: none; }
+  .reorder-cards { display: grid; }
+  .reorder-card-head { grid-template-columns: 1fr 1fr; }
+  .reorder-card-head > div:first-child { grid-column: 1 / -1; }
+  .reorder-card-key { align-items: flex-start; }
+}

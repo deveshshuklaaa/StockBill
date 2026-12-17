@@ -49,7 +49,7 @@ Per line `L` of a matching POSTED invoice, with `CN(L)` = credit-note lines that
 - `revenue` = Σ `L.line_total` − Σ `CN.line_total`
 - `taxable` = Σ `L.taxable_value_snapshot` − Σ (`CN.line_total` − `CN.tax_amount`)
 - `tax` = Σ `L.tax_amount` − Σ `CN.tax_amount`
-- `qty` = Σ `L.quantity` − Σ `CN.quantity`
+- `qty` = Σ `L.quantity × L.conversion_factor` − Σ `CN.quantity` (base units; credit-note quantities are stored in base units)
 - `credit_notes` = Σ `CN.line_total` (the amount reversed, shown for transparency)
 - `invoice_count` = number of distinct POSTED invoices in the bucket (not reduced by credit notes)
 
@@ -89,7 +89,7 @@ Same line set and credit-note rule as sales-trend: POSTED invoices with `invoice
 reversed against the original line. Per line `L`:
 - `revenue` = `L.taxable_value_snapshot` − Σ (`CN.line_total` − `CN.tax_amount`). This is **tax-exclusive**.
 - `cogs` = `L.cogs_amount` − Σ `CN.quantity` × `L.cost_price_snapshot`
-- `qty` = `L.quantity` − Σ `CN.quantity`
+- `qty` = `L.quantity × L.conversion_factor` − Σ `CN.quantity` (base units; credit-note quantities are stored in base units)
 - `margin` = `revenue` − `cogs`
 - `margin_pct` = `margin / revenue × 100`, or `null` when revenue is 0. This is **gross margin on sales**.
 - `markup_pct` = `margin / cogs × 100`, or `null` when cogs is 0. This is margin on cost, the basis
@@ -128,7 +128,7 @@ Products are ranked by `metric` descending, with ties broken by product name.
 - `pareto.items_for_80pct` = the smallest number of top products whose cumulative share reaches
   80%, computed over all positive products, not just `limit`. `pareto.total_items` = the count of
   products with value > 0.
-- `qty` sums `InvoiceLineItem.quantity`, which mixes units across products. The UI must say so
+- `qty` is in each product's base unit, so totals still mix units across products. The UI must say so
   for the qty metric.
 200:
 ```json
@@ -378,3 +378,142 @@ def at_risk(as_of: date, recent_weeks: int, drop_pct: int) -> dict              
 def customer_risk(customer_id: int, as_of: date, recent_weeks: int = 8, drop_pct: int = 50) -> dict
     # {"status", "order_drop_pct", "value_drop_pct", "reasons"}; status "not_scored" for unscored customers
 ```
+
+---
+
+# Phase 3 endpoints (inventory intelligence)
+
+Code lives in `analytics/stats.py` (shared percentile aggregate), `analytics/reorder.py`,
+`analytics/views_reorder.py`, `analytics/anomalies.py` and `analytics/views_anomalies.py`.
+Routes are already in `analytics/urls.py`.
+
+## Shared inventory basis
+- `today` = `timezone.localdate()`.
+- **Base units.** Stock is kept in the product's base unit (`Product.base_unit`). Sales are converted
+  to base units as `quantity × conversion_factor`. A credit note reverses `CN.quantity` base units
+  (`create_credit_note` stores reversal quantities in base units already). (`base_quantity` is not used because legacy rows may hold 0.)
+- **Stock on hand** = Σ `InventoryBalance.quantity_on_hand`, with the same warehouse scope as dead stock:
+  sellable warehouses when `warehouse` is omitted, otherwise that warehouse only.
+- **Robust statistics.** "Usual" values use the median and the interquartile range (IQR = Q3 − Q1),
+  computed in PostgreSQL with `percentile_cont(p) WITHIN GROUP (ORDER BY x)`. A shared Django aggregate
+  `analytics.stats.PercentileCont(expression, p, output_field=...)` implements this.
+- Quantities are 3-decimal strings and money is a 2-decimal string. Rates (`avg_daily_sales`) use 3 decimals.
+  Day counts are integers. `*_pct` values have 1 decimal (half-up).
+
+## GET /api/analytics/reorder/  (staff-visible: `IsStaffUser`)
+**No money fields of any kind**: no cost, price, value or margin. Supplier name is allowed.
+`supplier` = `Product.supplier`, or else the supplier on the product's most recent POSTED purchase
+bill (any date), or else null.
+
+Params (400 on any invalid value):
+- `days` int 14..365, default 90: the sales window used for the average.
+- `safety_days` int 0..60, default 7: safety stock expressed as days of sales.
+- `cover_days` int 7..120, default 30: how many days of sales an order should cover once it arrives.
+- `default_lead_days` int 1..60, default 7: used when the lead time can't be estimated.
+- `warehouse`: as in the shared conventions (affects stock scope **and** sales via the `source_warehouse` rule).
+
+### Formula (documented in the response `formula` field too)
+Per **active** product (`Product.is_active = True`):
+1. `net_sold` = Σ over POSTED lines with `invoice_date` in [today − days + 1, today] of
+   `quantity × conversion_factor − cn_qty` (cn_qty is already in base units).
+2. `effective_days` = min(`days`, today − `first_stocked` + 1), floored at 7. Here `first_stocked` is the local date of
+   the product's earliest `StockLedger.created_at` in scope. If there is no ledger row, use `days`.
+   This stops new products looking slow because of days before they existed.
+3. `avg_daily_sales` = `net_sold` ÷ `effective_days`, not negative.
+4. **Lead time (estimated).** Take the product's POSTED `PurchaseInvoice`s (`state = POSTED`) with
+   `invoice_date` in [today − 364, today] that have a line for the product, and let n = their distinct
+   count. If n ≥ 3, `lead_time_days` = round-half-up((max date − min date) ÷ (n − 1)), clamped to 1..60,
+   and `lead_time_source` = `"purchase_history"`. Otherwise `lead_time_days` = `default_lead_days` and
+   `lead_time_source` = `"default"`. With no purchase-order data, this is really the usual gap
+   between restocks. The UI labels it "Days between restocks (est.)".
+5. `safety_stock` = `avg_daily_sales × safety_days`.
+6. `reorder_point` = max(`avg_daily_sales × lead_time_days + safety_stock`, `Product.low_stock_threshold`).
+   The owner's own low-stock level acts as a floor.
+7. `order_up_to` = `reorder_point + avg_daily_sales × cover_days`.
+8. `suggested_qty` = max(0, ceil(`order_up_to − on_hand`)) in whole base units.
+9. `days_of_cover` = 0 when `on_hand` ≤ 0 (this wins). Otherwise floor(`on_hand ÷ avg_daily_sales`), or null when `avg_daily_sales` = 0.
+
+A product is **listed** when `reorder_point > 0` and `on_hand ≤ reorder_point`.
+Sort order: `days_of_cover` ascending with nulls last, then `suggested_qty` descending, then name (case-insensitive), then id.
+
+**Stockouts** (moved here from dead stock): `stockouts` = the number of SALE `StockLedger`
+movements (scope warehouses) dated in the sales window that take the product's **running** stock
+across the scope warehouses (all-time Σ `quantity_change` ordered by `created_at, id`) from above 0 to ≤ 0.
+Each run-out counts once: further sales while the running total is already ≤ 0 do not add to it.
+This also stops late-entered opening stock, which leaves an early negative running total, from inflating the count. Computed with a
+window function in the DB. A single raw parameterised SQL query is acceptable if the ORM cannot
+express it. It returns 0 when nothing hit zero.
+
+```json
+{"as_of":"2026-12-17","warehouse":null,
+ "params":{"days":90,"safety_days":7,"cover_days":30,"default_lead_days":7},
+ "formula":"reorder point = max(avg daily sales × lead time + avg daily sales × safety days, low-stock level); suggested = avg daily sales × cover days + reorder point − on hand, rounded up",
+ "rows":[{"product":{"id":3,"name":"…","category":"…"|null,"unit":"piece"},
+          "supplier":{"id":2,"name":"…"}|null,
+          "on_hand":"4.000","avg_daily_sales":"1.250","effective_days":90,"sales_days":31,
+          "lead_time_days":12,"lead_time_source":"purchase_history"|"default",
+          "safety_stock":"8.750","reorder_point":"23.750","low_stock_threshold":"10.000",
+          "suggested_qty":"57.000","days_of_cover":3|null,"stockouts":2}],
+ "counts":{"listed":5,"out_of_stock":1,"estimated_lead_time":3},
+ "enough_data":true}
+```
+- `sales_days` = the number of distinct `invoice_date`s with a POSTED sale of the product in the window.
+- `counts.out_of_stock` counts listed rows with `on_hand ≤ 0`. `counts.estimated_lead_time` counts listed rows whose source is `purchase_history`.
+- `enough_data` is true when at least one active product has `sales_days ≥ 3`.
+- Query budget: a constant number of queries regardless of product count (tests assert this).
+
+## GET /api/analytics/anomalies/  (admin-only: `IsAdminUser`; shows prices)
+"Unusual entries". The flags are rule-based and labelled "smart rules"; they are never called AI.
+
+Params:
+- `from` and `to`: shared rules, default last 30 days (today − 29 .. today). The span may be at most 366 days.
+- `sensitivity` float 1.0..5.0, default 3.0: the IQR multiplier k. A higher value means fewer flags.
+- `type` optional: `price`, `quantity` or `order_size`. Omit it for all types. Any other value gets 400.
+
+Baseline: POSTED invoices (or their lines) with `invoice_date` in [`to` − 364, `to`]. The baseline
+includes the flagged entry itself, because median and IQR tolerate that. Credit notes are ignored:
+the flags describe what was billed. Only POSTED invoices whose `invoice_date` is in [from, to] can be flagged.
+Fences: low = Q1 − k·IQR and high = Q3 + k·IQR.
+
+Rules:
+1. **price** (per line). `unit_rate` = `taxable_value_snapshot ÷ (quantity × conversion_factor)`, which is the net rate per
+   base unit after discount and before tax. Lines with base quantity 0 are skipped. Needs ≥ 5 baseline lines for the product.
+   Flag when `unit_rate` is outside [low, high] **and** |unit_rate − median| ÷ median ≥ 10%. The second test
+   lets a fixed-price product (IQR 0) flag any real deviation without flagging paise noise.
+   `direction` = `"high"` or `"low"`.
+2. **quantity** (per line). `x` = base quantity. Needs ≥ 5 baseline lines for the product. Flag only on the high
+   side: x > high **and** x ≥ 3 × median.
+3. **order_size** (per invoice, customer invoices only; walk-ins are skipped). `x` = Σ `taxable_value_snapshot` of
+   the invoice's lines. Needs ≥ 5 baseline invoices for the customer. Flag when x is outside [low, high]
+   **and** (x ≥ 2 × median **or** x ≤ 0.5 × median).
+
+`score` = the distance beyond the fence in IQRs, |x − fence| ÷ IQR, rounded to 1 decimal. When IQR = 0 it is
+|x − median| ÷ median × 10 instead, so fixed-price outliers still rank. Each flag carries a
+human-readable `reason` built server-side (₹ in en-IN with 2 decimals; quantities without trailing zeros), for example:
+- price: `"Sold at ₹40.00 per piece; usually ₹50.00 (₹48.00–₹52.00 typical)."`
+- quantity: `"60 piece in one line; usually 5 (3–8 typical)."`
+- order_size: `"Bill of ₹92,000.00; this customer usually spends ₹12,500.00 (₹9,000.00–₹15,000.00 typical)."`
+  The "typical" range shown is Q1–Q3, not the fences.
+  When Q1 and Q3 format the same, the range is dropped. If the median is also that value, the reason says "(always ₹50.00 before)" instead. For example: `"Sold at ₹60.00 per piece; usually ₹50.00 (always ₹50.00 before)."`
+
+```json
+{"from":"…","to":"…","sensitivity":"3.0","type":null,
+ "flags":[{"type":"price"|"quantity"|"order_size","direction":"high"|"low",
+           "invoice":{"id":10,"number":"INV-…","date":"2026-12-02"},
+           "customer":{"id":4,"name":"…"}|null,
+           "product":{"id":3,"name":"…","unit":"piece"}|null,
+           "line_id":55|null,
+           "value":"40.00","usual":{"median":"50.00","q1":"48.00","q3":"52.00","baseline_count":23},
+           "score":"4.2","reason":"…"}],
+ "counts":{"price":2,"quantity":1,"order_size":0,"total":3},
+ "checked":{"lines":340,"invoices":120},
+ "enough_data":true}
+```
+- `value` and `usual` are money strings for price and order_size, and 3-decimal quantities for quantity.
+- `product` and `line_id` are null for order_size.
+- Sorted by invoice date descending, then score descending, then type, then line_id or invoice id.
+- `checked` = the POSTED lines and invoices in [from, to] (before the type filter).
+- `enough_data` is false when no product reaches 5 baseline lines and no customer reaches 5 baseline invoices.
+- `counts` always cover **all three types** (ignoring `type`) and all flags found, not just those returned, so the UI can show per-type chip counts. `total` = the sum of the three.
+- At most **200** flags (after the `type` filter) are returned, highest score first, then put in the sort order above.
+- All fences and comparisons run in the DB (Subquery or joined percentile annotations). Python only formats the rows it returns.

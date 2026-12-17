@@ -438,3 +438,32 @@ class ValidationTests(MoversBase):
     def test_bad_warehouse(self):
         self.assert_400(warehouse="abc", **RANGE)
         self.assert_400(warehouse="999999", **RANGE)
+
+
+class BaseUnitQtyTests(MoversBase):
+    """qty is in base units: quantity x conversion_factor, minus credit-note quantities
+    (which create_credit_note already stores in base units)."""
+
+    def test_box_line_counts_base_units_and_credit_subtracts_once(self):
+        product = self.make_product("Boxed", "6.00")
+        with self.at(D1):
+            invoice = create_invoice(
+                customer=self.customer,
+                created_by=self.admin,
+                payment_type="credit",
+                line_items=[{
+                    "product": product, "quantity": Decimal("2"), "conversion_factor": Decimal("12"),
+                    "rate_charged": Decimal("10.00"), "tax_rate": Decimal("18.00"),
+                }],
+            )
+        create_credit_note(
+            original_invoice=invoice,
+            reason="movers test",
+            created_by=self.admin,
+            line_items=[{
+                "invoice_line_item": invoice.line_items.get(), "product": product,
+                "quantity": Decimal("1"), "conversion_factor": Decimal("12"),
+            }],
+        )
+        body = self.ok(metric="qty", **RANGE)
+        self.assertEqual(D(body["rows"][0]["value"]), Decimal("12"))  # 24 sold - 12 credited

@@ -1,6 +1,6 @@
 import api from './client'
 
-// Read-only Insights endpoints (admin only). Empty params are not sent, so
+// Read-only Insights endpoints (admin only, except fetchReorder). Empty params are not sent, so
 // "Auto" granularity and "All warehouses" fall back to the server defaults.
 // Contract: divya_enterprises/analytics/API.md
 
@@ -51,5 +51,18 @@ export async function fetchCustomersAtRisk({ recentWeeks = 8, dropPct = 50 } = {
 
 export async function fetchCustomerInsights(customerId) {
   const { data } = await api.get(`/analytics/customers/${customerId}/insights/`)
+  return data
+}
+
+// Staff-visible (no money fields).
+export async function fetchReorder({ days = 90, safetyDays = 7, coverDays = 30, defaultLeadDays = 7, warehouse = '' } = {}) {
+  const { data } = await api.get('/analytics/reorder/', {
+    params: compact({ days, safety_days: safetyDays, cover_days: coverDays, default_lead_days: defaultLeadDays, warehouse }),
+  })
+  return data
+}
+
+export async function fetchAnomalies({ from = '', to = '', sensitivity = 3, type = '' } = {}) {
+  const { data } = await api.get('/analytics/anomalies/', { params: compact({ from, to, sensitivity, type }) })
   return data
 }

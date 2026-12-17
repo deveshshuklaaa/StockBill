@@ -94,7 +94,7 @@ def net_lines(from_date, to_date, warehouse=None):
     return lines.annotate(
         cn_line_total=_credit_note_sum("line_total", MONEY_FIELD),
         cn_tax=_credit_note_sum("tax_amount", MONEY_FIELD),
-        cn_qty=_credit_note_sum("quantity", QUANTITY_FIELD),
+        cn_qty=_credit_note_sum("quantity", QUANTITY_FIELD),  # CN quantities are base units
         cn_taxable=_credit_note_sum(
             ExpressionWrapper(F("line_total") - F("tax_amount"), output_field=MONEY_FIELD),
             MONEY_FIELD,
@@ -114,7 +114,7 @@ def sales_trend(from_date, to_date, granularity, warehouse=None):
             gross=Sum("line_total"),
             gross_taxable=Sum("taxable_value_snapshot"),
             gross_tax=Sum("tax_amount"),
-            gross_qty=Sum("quantity"),
+            gross_qty=Sum(F("quantity") * F("conversion_factor"), output_field=QUANTITY_FIELD),  # base units
             credit_notes=Sum("cn_line_total"),
             reversed_taxable=Sum("cn_taxable"),
             reversed_tax=Sum("cn_tax"),
@@ -214,7 +214,7 @@ def _grouped_margin_rows(from_date, to_date, warehouse, id_field, name_field):
             reversed_taxable=Sum("cn_taxable"),
             gross_cogs=Sum("cogs_amount"),
             reversed_cogs=Sum("cn_cogs"),
-            gross_qty=Sum("quantity"),
+            gross_qty=Sum(F("quantity") * F("conversion_factor"), output_field=QUANTITY_FIELD),  # base units
             reversed_qty=Sum("cn_qty"),
         )
         .order_by()
