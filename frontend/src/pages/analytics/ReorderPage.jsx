@@ -25,6 +25,12 @@ function NumberSelect({ label, value, onChange, options }) {
   </FilterSelect>
 }
 
+function supplierListed(rows, supplier) {
+  if (!supplier) return true
+  if (supplier === NO_SUPPLIER) return rows.some((r) => !r.supplier)
+  return rows.some((r) => r.supplier && String(r.supplier.id) === supplier)
+}
+
 export default function ReorderPage() {
   const [days, setDays] = useState(90)
   const [coverDays, setCoverDays] = useState(30)
@@ -39,7 +45,12 @@ export default function ReorderPage() {
     let cancelled = false
     setBusy(true); setError('')
     fetchReorder({ days, safetyDays, coverDays, warehouse })
-      .then((data) => { if (!cancelled) setReport(data) })
+      .then((data) => {
+        if (cancelled) return
+        setReport(data)
+        // Drop a supplier choice the new data no longer lists, so it can't silently return on a later refetch.
+        setSupplier((current) => (supplierListed(data?.rows || [], current) ? current : ''))
+      })
       .catch((err) => { if (!cancelled) { setReport(null); setError(apiForbiddenMessage(err, 'view reorder suggestions')) } })
       .finally(() => { if (!cancelled) setBusy(false) })
     return () => { cancelled = true }

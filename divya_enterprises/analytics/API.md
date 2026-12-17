@@ -18,7 +18,8 @@ tables and writes nothing. Aggregation happens in the database (ORM `annotate`/`
 - Common filters:
   - `from` and `to`: `YYYY-MM-DD`, inclusive on both ends. `from > to` returns 400. Both must lie
     within **2000-01-01 .. today + 366 days**, or the request gets 400. This bounds the
-    response size and avoids date overflow.
+    response size and avoids date overflow. An omitted `from` defaults to the endpoint's default span ending
+    on `to` (so passing only an old `to` still works), and an omitted `to` defaults to today.
   - `warehouse`: optional integer `Warehouse.id`. Omit it for all warehouses. A non-integer or unknown id returns 400.
     Invoices with a null `source_warehouse` belong to the **default warehouse**
     (`inventory.services.get_default_warehouse()`), so filtering by the default warehouse's id
@@ -203,9 +204,10 @@ Extra params: `days` int 7..730 (default 90) and `warehouse`. Without `warehouse
   ignored, and the response says so in `notes`.
 - `last_sold` = max `invoice_date` over the product's POSTED invoice lines, all time, warehouse
   filter applied, or null if never sold.
-- `stocked_since` = the local date of the earliest `StockLedger.created_at` for the product
-  (warehouse filter applied).
-- A product is **dead** when quantity > 0, `last_sold` is null or earlier than today − `days`,
+- `stocked_since` = the local date of the earliest `StockLedger.created_at` for the product,
+  with the same warehouse scope as stock (sellable warehouses only when `warehouse` is omitted).
+- A product is **dead** when quantity > 0, `last_sold` is null or on or before today − `days`
+  (no sale in the last `days` days),
   and `stocked_since` is on or before today − `days`. Products stocked more recently are too new
   to judge. A product with no StockLedger rows at all can't be dated and is excluded; `notes`
   says so.
@@ -482,10 +484,11 @@ Rules:
    lets a fixed-price product (IQR 0) flag any real deviation without flagging paise noise.
    `direction` = `"high"` or `"low"`.
 2. **quantity** (per line). `x` = base quantity. Needs ≥ 5 baseline lines for the product. Flag only on the high
-   side: x > high **and** x ≥ 3 × median.
+   side: median > 0 **and** x > high **and** x ≥ 3 × median.
 3. **order_size** (per invoice, customer invoices only; walk-ins are skipped). `x` = Σ `taxable_value_snapshot` of
-   the invoice's lines. Needs ≥ 5 baseline invoices for the customer. Flag when x is outside [low, high]
-   **and** (x ≥ 2 × median **or** x ≤ 0.5 × median).
+   the invoice's lines. Needs ≥ 5 baseline invoices for the customer. Flag when median > 0 **and** x is
+   outside [low, high] **and** (x ≥ 2 × median **or** x ≤ 0.5 × median). A zero median has no "usual" to compare
+   against, so like price, quantity and order_size need a positive median.
 
 `score` = the distance beyond the fence in IQRs, |x − fence| ÷ IQR, rounded to 1 decimal. When IQR = 0 it is
 |x − median| ÷ median × 10 instead, so fixed-price outliers still rank. Each flag carries a

@@ -695,3 +695,14 @@ class QueryCountTests(ReorderBase):
             body = self.ok()
         self.assertEqual(len(body["rows"]), 8)
         self.assertEqual(len(large), len(small))
+
+
+class ReviewFixTests(ReorderBase):
+    def test_default_scope_first_stocked_ignores_non_sellable_warehouse(self):
+        p = self.product(threshold=1000)
+        self.stock_damaged(p, 5, 300)
+        self.stock(p, 100, 20)
+        self.sell(p, 21, 1)
+        row = self.row(self.ok(), p)
+        self.assertEqual(row["effective_days"], 21)
+        self.assertEqual(row["avg_daily_sales"], "1.000")

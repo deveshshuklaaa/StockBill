@@ -95,7 +95,7 @@ def reorder(days=90, safety_days=7, cover_days=30, default_lead_days=7, warehous
         ledger_scope = Q(warehouse=warehouse)
     else:
         balance_scope = Q(warehouse__is_sellable=True)
-        ledger_scope = Q()
+        ledger_scope = Q(warehouse__is_sellable=True)
 
     sold_expr = ExpressionWrapper(
         # credit-note quantities are already base units (billing.services.create_credit_note)

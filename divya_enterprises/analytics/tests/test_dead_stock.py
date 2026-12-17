@@ -264,15 +264,16 @@ class DeadDefinitionTests(DeadStockBase):
         self.assertIsNone(self.row(self.ok(), p))
 
     def test_last_sold_boundary(self):
-        # Dead needs last_sold earlier than today - days; sale exactly on the cutoff is not dead.
-        on_cutoff, before_cutoff = self.product(), self.product()
-        for p in (on_cutoff, before_cutoff):
+        # Dead = no sale in the last `days` days (today - days + 1 .. today), so a sale
+        # exactly on today - days is dead and one a day later is not.
+        on_cutoff, inside = self.product(), self.product()
+        for p in (on_cutoff, inside):
             self.stock(p, 10, 300)
         self.sell(on_cutoff, 1, 90)
-        self.sell(before_cutoff, 1, 91)
+        self.sell(inside, 1, 89)
         body = self.ok(days=90)
-        self.assertIsNone(self.row(body, on_cutoff))
-        self.assertIsNotNone(self.row(body, before_cutoff))
+        self.assertIsNotNone(self.row(body, on_cutoff))
+        self.assertIsNone(self.row(body, inside))
 
     def test_stocked_since_boundary(self):
         # stocked_since must be on or before today - days.
@@ -453,3 +454,12 @@ class WarehouseScopeTests(DeadStockBase):
         self.stock(p, 10, 200, warehouse=self.main)
         self.sell(p, 1, 5, warehouse=None)  # null source = default warehouse
         self.assertIsNone(self.row(self.ok(warehouse=self.main.pk), p))
+
+
+class ReviewFixTests(DeadStockBase):
+    def test_default_scope_dates_stock_from_sellable_warehouses_only(self):
+        # an old Damaged-only movement must not make newly bought sellable stock look old
+        p = self.product()
+        self.stock_damaged(p, 5, 300)
+        self.stock(p, 10, 20, warehouse=self.main)
+        self.assertIsNone(self.row(self.ok(days=90), p))

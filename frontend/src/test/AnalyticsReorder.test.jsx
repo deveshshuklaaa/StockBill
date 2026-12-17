@@ -84,6 +84,20 @@ describe('ReorderPage', () => {
     expect(screen.getByLabelText('Supplier')).toHaveValue('')
   })
 
+  it('does not bring back a cleared supplier filter when that supplier reappears', async () => {
+    wrap(<ReorderPage />)
+    await screen.findByRole('table')
+    await userEvent.selectOptions(screen.getByLabelText('Supplier'), 'Zed Traders')
+    analyticsApi.fetchReorder.mockResolvedValue({ ...REPORT, rows: REPORT.rows.filter((r) => r.supplier?.name !== 'Zed Traders') })
+    await userEvent.selectOptions(screen.getByLabelText('Sales window'), '180')
+    expect(await within(table()).findByText('Bolt')).toBeInTheDocument()
+    analyticsApi.fetchReorder.mockResolvedValue(REPORT)
+    await userEvent.selectOptions(screen.getByLabelText('Sales window'), '90')
+    expect(await within(table()).findByText('Nut')).toBeInTheDocument()
+    expect(within(table()).getByText('Bolt')).toBeInTheDocument()
+    expect(screen.getByLabelText('Supplier')).toHaveValue('')
+  })
+
   it('refetches when the sales window changes', async () => {
     wrap(<ReorderPage />)
     await screen.findByRole('table')

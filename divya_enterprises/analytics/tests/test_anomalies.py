@@ -620,3 +620,12 @@ class QueryBudgetTests(AnomalyBase):
         large, data_large = self.count_queries()
         self.assertGreater(len(data_large["flags"]), 3)
         self.assertEqual(small, large)
+
+
+class ZeroMedianTests(AnomalyBase):
+    def test_order_size_needs_a_positive_median(self):
+        p, c = self.product(), self.cust("Free Samples")
+        for i in range(5):
+            self.inv([self.line(p, 0, qty=1)], 40 + i, customer=c)
+        self.inv([self.line(p, 100, qty=1)], 3, customer=c)
+        self.assertEqual(self.of(self.ok(), "order_size"), [])

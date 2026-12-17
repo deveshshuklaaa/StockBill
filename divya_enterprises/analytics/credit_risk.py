@@ -4,6 +4,7 @@ See API.md "Phase 4 endpoints (credit-risk score)". Amounts are aggregated per i
 database (a constant number of queries); only the settlement walk over that one customer's
 items runs in Python.
 """
+import heapq
 from datetime import date as date_cls
 from datetime import timedelta
 from decimal import ROUND_HALF_UP, Decimal
@@ -159,6 +160,7 @@ def _walk(customer, invoices, payments, stray_credit_notes, debit_notes, today):
 
     settled = {}
     pool = ZERO
+    heap = []  # (date, kind, id, key) of every debit opened; stale entries are skipped in drain
 
     def reduce(key, amount, on):
         item = open_items[key]
@@ -172,8 +174,11 @@ def _walk(customer, invoices, payments, stray_credit_notes, debit_notes, today):
 
     def drain(on):
         nonlocal pool
-        while pool > 0 and open_items:
-            key = min(open_items, key=lambda k: (open_items[k][0], open_items[k][1], open_items[k][2]))
+        while pool > 0 and heap:
+            key = heap[0][3]
+            if key not in open_items:  # settled earlier, e.g. by its own linked payment
+                heapq.heappop(heap)
+                continue
             pool = reduce(key, pool, on)
 
     for ev_date, _phase, kind, ev_id, payload in events:
@@ -185,6 +190,8 @@ def _walk(customer, invoices, payments, stray_credit_notes, debit_notes, today):
                 del open_items[key]
                 if kind == _K_INVOICE:
                     settled[ev_id] = ev_date
+            else:
+                heapq.heappush(heap, (ev_date, kind, ev_id, key))
             drain(ev_date)
         elif payload[0] == "invoice_payment":
             key = (_K_INVOICE, payload[1])

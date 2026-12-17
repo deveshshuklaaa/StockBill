@@ -38,8 +38,9 @@ def parse_warehouse(value):
 
 def _parse_window(query_params, default_days):
     today = timezone.localdate()
-    from_date = parse_date(query_params.get("from"), "from") or today - timedelta(days=default_days)
     to_date = parse_date(query_params.get("to"), "to") or today
+    # a missing `from` is the default span ending on `to`, so `to` alone never lands before it
+    from_date = parse_date(query_params.get("from"), "from") or to_date - timedelta(days=default_days)
     min_date = MIN_DATE
     max_date = today + timedelta(days=MAX_FUTURE_DAYS)
     for name, value in (("from", from_date), ("to", to_date)):

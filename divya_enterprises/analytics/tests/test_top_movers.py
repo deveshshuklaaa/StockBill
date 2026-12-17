@@ -467,3 +467,9 @@ class BaseUnitQtyTests(MoversBase):
         )
         body = self.ok(metric="qty", **RANGE)
         self.assertEqual(D(body["rows"][0]["value"]), Decimal("12"))  # 24 sold - 12 credited
+
+
+class ReviewFixTests(MoversBase):
+    def test_only_an_old_to_defaults_from_to_its_own_window(self):
+        body = self.ok(to="2026-03-31")
+        self.assertEqual((body["from"], body["to"]), ("2026-03-02", "2026-03-31"))

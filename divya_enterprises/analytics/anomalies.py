@@ -83,10 +83,10 @@ _PRICE = dict(
 )
 _QUANTITY = dict(
     xexpr="bq",
-    rule="c.x > c.hi AND c.x >= 3 * c.med",
+    rule="c.med > 0 AND c.x > c.hi AND c.x >= 3 * c.med",
     direction="'high'",
     score="""CASE WHEN c.iqr > 0 THEN (c.x - c.hi) / c.iqr
-                 ELSE coalesce(abs(c.x - c.med) / NULLIF(c.med, 0) * 10, 0) END""",
+                 ELSE abs(c.x - c.med) / c.med * 10 END""",
 )
 
 _ORDER_SQL = """
@@ -120,9 +120,9 @@ flagged AS (
            CASE WHEN c.x > c.med THEN 'high' ELSE 'low' END AS direction,
            CASE WHEN c.iqr > 0
                 THEN abs(c.x - CASE WHEN c.x > c.hi THEN c.hi ELSE c.lo END) / c.iqr
-                ELSE coalesce(abs(c.x - c.med) / NULLIF(c.med, 0) * 10, 0) END AS score
+                ELSE abs(c.x - c.med) / c.med * 10 END AS score
     FROM cand c
-    WHERE (c.x < c.lo OR c.x > c.hi) AND (c.x >= 2 * c.med OR c.x <= 0.5 * c.med)
+    WHERE c.med > 0 AND (c.x < c.lo OR c.x > c.hi) AND (c.x >= 2 * c.med OR c.x <= 0.5 * c.med)
 )
 SELECT NULL::bigint, f.invoice_id, i.invoice_number, f.invoice_date,
        f.customer_id, cu.name, NULL::bigint, NULL::text, NULL::text,

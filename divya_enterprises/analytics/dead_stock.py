@@ -39,7 +39,7 @@ def dead_stock(days=90, warehouse=None):
         ledger_scope = Q(warehouse=warehouse)
     else:
         balance_scope = Q(warehouse__is_sellable=True)
-        ledger_scope = Q()
+        ledger_scope = Q(warehouse__is_sellable=True)
 
     balances = InventoryBalance.objects.filter(balance_scope)
     inventory_value = balances.aggregate(v=Sum(_VALUE))["v"] or Decimal(0)
@@ -70,7 +70,7 @@ def dead_stock(days=90, warehouse=None):
             first_stocked=per_product(StockLedger.objects.filter(ledger_scope), Min("created_at")),
         )
         .filter(qty__gt=0, first_stocked__lt=stocked_bound)
-        .filter(Q(last_sold__isnull=True) | Q(last_sold__lt=cutoff))
+        .filter(Q(last_sold__isnull=True) | Q(last_sold__lte=cutoff))
         .select_related("catalogue_category")
         .order_by("-value", "name", "id")
     )
