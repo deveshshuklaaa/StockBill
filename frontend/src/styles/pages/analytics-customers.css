@@ -1,0 +1,22 @@
+/* Customer segments page. Colours come from tokens.css only. */
+.customers-page { min-width: 0; }
+.segment-cards { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: var(--sp-3); margin-bottom: var(--sp-4); }
+.segment-card {
+  display: flex; flex-direction: column; gap: var(--sp-1); text-align: left; cursor: pointer;
+  padding: var(--sp-3); background: var(--color-surface); color: inherit; font: inherit;
+  border: 1px solid var(--color-border); border-radius: var(--r-md);
+}
+.segment-card:hover { border-color: var(--color-text-muted); }
+.segment-card:focus-visible { outline: 2px solid var(--focus-ring-color); outline-offset: 2px; }
+.segment-card.is-active { border-color: var(--color-primary); border-width: 2px; }
+.segment-card-label { font-weight: 600; }
+.segment-card-count { font-size: 1.5rem; font-weight: 700; font-variant-numeric: tabular-nums; }
+.segment-card-hint { color: var(--color-text-muted); font-size: var(--fs-sm); }
+.customers-muted { color: var(--color-text-muted); font-size: var(--fs-sm); }
+.customers-table td, .customers-table th { vertical-align: top; }
+.customers-reasons { margin: 0; padding-left: var(--sp-4); }
+.customers-notice { color: var(--color-text-muted); margin: 0 0 var(--sp-3); }
+.customers-summary { margin: 0 0 var(--sp-3); font-weight: 600; }
+.customers-how { margin-top: var(--sp-5); }
+.customers-how summary { cursor: pointer; font-weight: 600; }
+.customers-filter-row { display: flex; flex-wrap: wrap; gap: var(--sp-3); align-items: flex-end; margin-bottom: var(--sp-3); }

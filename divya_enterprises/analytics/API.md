@@ -224,3 +224,157 @@ Extra params: `days` int 7..730 (default 90) and `warehouse`. Without `warehouse
 - `share_pct` = dead `stock_value` ÷ `inventory_value` × 100, or null when there is no inventory.
 - Stockout frequency is **moved to Phase 3 (reorder)**: it needs a running ledger sum and is
   about fast movers, not dead stock.
+
+---
+
+# Phase 2 endpoints (customer intelligence)
+
+All three are **admin-only** (`IsAdminUser`): they expose customer spend. Code lives in
+`analytics/rfm.py` (RFM + at-risk), `analytics/customer_insights.py`, `analytics/views_customers.py`
+and `analytics/params_customers.py`.
+
+## Shared customer basis
+- `today` = `timezone.localdate()`.
+- **Value** of a customer's purchases = net **taxable** (tax-exclusive) sales, the same per-line rule as
+  the margin basis: Σ `taxable_value_snapshot` − Σ (`CN.line_total` − `CN.tax_amount`), POSTED invoices
+  only, credit notes in the original invoice's period. Grouped by `invoice__customer_id` in the DB.
+- **Orders** = count of distinct POSTED invoices (`invoice_date` in the window). A fully credited
+  invoice still counts as an order.
+- **Scored customers** = `Customer.is_active = True` with at least one POSTED invoice ever.
+  Walk-in sales (null customer) and archived customers are never scored.
+- Money: 2-decimal strings. Rates and percentages: strings (`orders_per_week` 2 decimals, `*_pct`
+  1 decimal, rounded half-up), or `null` when the denominator is 0.
+
+## GET /api/analytics/customers/rfm/
+Params: `days` int 90..730, default 365 (the frequency/monetary window `[today − days + 1, today]`).
+Non-integer, out-of-range or empty → 400.
+
+Per scored customer:
+- `recency_days` = today − last POSTED `invoice_date` (all time, not limited to the window), never below 0.
+- `frequency` = orders in the window. `monetary` = value in the window (0 when fully credited; credit notes cannot exceed the invoice, so it is never negative in practice).
+
+**Scores 1–5 (mid-rank percentile, documented and tested):** for each metric over the n scored
+customers, `p = (worse + 0.5 × equal) / n`, where `worse` = customers with a strictly worse value and
+`equal` = customers with the same value (including itself). `score = min(5, floor(p × 5) + 1)`.
+"Worse" means a **larger** `recency_days`, or a **smaller** `frequency` / `monetary`.
+Ties share a score; if everyone ties (or n = 1) everyone gets 3. Example, five distinct values:
+p = 0.1, 0.3, 0.5, 0.7, 0.9 → scores 1, 2, 3, 4, 5.
+
+**Segments, first matching rule wins:**
+1. `dormant`: `recency_days > 180`.
+2. `at_risk`: `r ≤ 2` and (`f ≥ 4` or `m ≥ 4`) — used to buy a lot, has gone quiet.
+3. `champion`: `r ≥ 4` and `f ≥ 4` and `m ≥ 4`.
+4. `regular`: `r ≥ 3` and `f ≥ 3`.
+5. `occasional`: everything else.
+
+The RFM `at_risk` segment compares a customer with *other customers*. The at-risk list below compares a
+customer with *their own history*. They can disagree; the UI labels them differently.
+
+`enough_data` = n ≥ 5. Rows are still returned when false.
+Sort: segment order (champion, regular, at_risk, occasional, dormant), then `monetary` desc, then name.
+
+```json
+{
+  "as_of": "2026-12-17", "days": 365,
+  "rows": [{
+    "customer": {"id": 7, "name": "Sharma Traders"},
+    "last_purchase": "2026-12-10", "recency_days": 7,
+    "frequency": 24, "monetary": "182000.00",
+    "r": 5, "f": 5, "m": 5, "segment": "champion"
+  }],
+  "segments": {"champion": 1, "regular": 0, "at_risk": 0, "occasional": 0, "dormant": 0},
+  "totals": {"customers": 1},
+  "enough_data": false
+}
+```
+`segments` always has all five keys.
+
+## GET /api/analytics/customers/at-risk/
+Params: `recent_weeks` int 4..26 (default 8); `drop_pct` int 10..90 (default 50). Bad/empty → 400.
+
+Windows (inclusive dates):
+- recent = `[today − 7×recent_weeks + 1, today]`; call its first day `recent_from`.
+- baseline = `[recent_from − 182, recent_from − 1]` (26 weeks).
+
+Per scored customer, with `first` = first POSTED invoice date ever:
+- `baseline_weeks` = (`recent_from` − max(`recent_from − 182`, `first`)).days / 7 — a customer who
+  started mid-baseline is measured only over the weeks they existed.
+- baseline/recent `orders_per_week` = orders in the window / its weeks; `value_per_week` likewise.
+- **status**:
+  - `building_baseline` if `first > recent_from − 84` (less than 12 weeks of history before the
+    recent window) **or** fewer than 3 baseline orders.
+  - else `at_risk` if `order_drop_pct ≥ drop_pct` **or** `value_drop_pct ≥ drop_pct`, where
+    `X_drop_pct = (1 − recent_rate / baseline_rate) × 100` (null when the baseline rate is ≤ 0;
+    negative means growth).
+  - else `ok`.
+- `reasons`: the subset of `["orders", "value"]` that crossed the threshold, in that order.
+  The UI turns them into sentences; the backend returns no prose.
+
+`enough_data` = the shop's earliest POSTED invoice (any customer) is on or before `recent_from − 84`.
+`rows` contains **only** `at_risk` customers, sorted by baseline `value_per_week` desc, then name.
+
+```json
+{
+  "as_of": "2026-12-17", "recent_weeks": 8, "drop_pct": 50,
+  "recent": {"from": "2026-10-23", "to": "2026-12-17"},
+  "baseline": {"from": "2026-04-24", "to": "2026-10-22"},
+  "rows": [{
+    "customer": {"id": 7, "name": "Sharma Traders"},
+    "last_purchase": "2026-09-30", "days_since_last": 78,
+    "baseline": {"weeks": "26.0", "orders": 18, "orders_per_week": "0.69", "value_per_week": "4200.00"},
+    "recent": {"orders": 1, "orders_per_week": "0.13", "value_per_week": "500.00"},
+    "order_drop_pct": "81.9", "value_drop_pct": "88.1",
+    "reasons": ["orders", "value"]
+  }],
+  "counts": {"at_risk": 1, "ok": 12, "building_baseline": 3},
+  "enough_data": true
+}
+```
+`baseline.weeks` is a 1-decimal string.
+
+## GET /api/analytics/customers/<id>/insights/
+No params. Unknown id → 404 `{"detail": ...}`. Archived customers are served (with `rfm`/`at_risk`
+reflecting that they are not scored).
+
+- `orders`: `total` (all-time POSTED invoices), `last_365` (in `[today − 364, today]`),
+  `first_purchase`, `last_purchase` (null if none), `avg_days_between` =
+  (last − first).days / (total − 1), 1-decimal string, null when total < 2.
+- `payments`: `avg_days_to_pay` = amount-weighted mean of max(0, `payment_date` − `invoice.invoice_date`)
+  over this customer's payments with `payment_date` in `[today − 364, today]` that are linked to a POSTED
+  **credit** (`payment_type="credit"`) invoice **of the same customer**, each weighted by its amount minus
+  any `PaymentReversal` (fully reversed payments drop out). 1-decimal string, null when
+  there are none. `payments_counted` = how many payments were used. Unlinked (on-account) payments
+  are not counted, because they can't be dated against a bill. Computed in the DB.
+- `mix` (last 365 days, by invoice `payment_type`): `cash` and `credit` each `{"invoices": int,
+  "value": money}`; `credit_share_pct` = credit value / (cash + credit value) × 100, null when 0.
+- `trend`: 12 calendar months ending with the current month, oldest first, zero-filled:
+  `[{"period": "2026-01-01", "value": "0.00"}, ...]` (value basis above).
+- `rfm`: the customer's RFM row with the default `days=365`, without the `customer` key, or `null`
+  when not scored.
+- `at_risk`: `{"status": "at_risk"|"ok"|"building_baseline"|"not_scored", "order_drop_pct",
+  "value_drop_pct", "reasons"}` using the default `recent_weeks=8`, `drop_pct=50`; pcts null and
+  reasons `[]` unless status is `at_risk` or `ok`.
+- `enough_data` = `orders.total ≥ 3`.
+
+```json
+{
+  "as_of": "2026-12-17",
+  "customer": {"id": 7, "name": "Sharma Traders", "credit_days": 30, "is_active": true},
+  "orders": {"total": 40, "last_365": 24, "first_purchase": "2025-03-02", "last_purchase": "2026-12-10", "avg_days_between": "16.4"},
+  "payments": {"avg_days_to_pay": "21.5", "payments_counted": 18},
+  "mix": {"cash": {"invoices": 4, "value": "12000.00"}, "credit": {"invoices": 20, "value": "170000.00"}, "credit_share_pct": "93.4"},
+  "trend": [{"period": "2026-01-01", "value": "15000.00"}],
+  "rfm": {"last_purchase": "2026-12-10", "recency_days": 7, "frequency": 24, "monetary": "182000.00", "r": 5, "f": 5, "m": 5, "segment": "champion"},
+  "at_risk": {"status": "ok", "order_drop_pct": "-10.0", "value_drop_pct": "5.2", "reasons": []},
+  "enough_data": true
+}
+```
+
+## Python contract (analytics/rfm.py), used by customer_insights.py
+```python
+def rfm(as_of: date, days: int) -> dict            # the /customers/rfm/ payload
+def customer_rfm(customer_id: int, as_of: date, days: int = 365) -> dict | None   # row without "customer"
+def at_risk(as_of: date, recent_weeks: int, drop_pct: int) -> dict                # the /customers/at-risk/ payload
+def customer_risk(customer_id: int, as_of: date, recent_weeks: int = 8, drop_pct: int = 50) -> dict
+    # {"status", "order_drop_pct", "value_drop_pct", "reasons"}; status "not_scored" for unscored customers
+```

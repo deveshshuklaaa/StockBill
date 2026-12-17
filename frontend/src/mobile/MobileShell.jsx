@@ -46,6 +46,7 @@ function menuSections(isAdmin) {
     ...(isAdmin ? [{ title: 'Insights', links: [
       ['/insights', 'Sales trends'], ['/insights/margins', 'Margins'], ['/insights/top-movers', 'Top movers'],
       ['/insights/receivables', 'Receivables'], ['/insights/dead-stock', 'Dead stock'],
+      ['/insights/customers', 'Customer segments'],
     ] }] : []),
     ...(isAdmin ? [{ title: 'Settings', links: [
       ['/warehouses', 'Warehouses'], ['/settings/business', 'Business'], ['/settings/taxes', 'Taxes'], ['/audit-logs', 'Audit logs'],
