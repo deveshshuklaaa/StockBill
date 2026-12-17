@@ -73,9 +73,12 @@ function joinMessages(messages) {
   return unique.map((m) => (/[.!?]$/.test(m) ? m : `${m}.`)).join(' ')
 }
 
+// A whole HTML page (e.g. Django's debug 404 or a proxy error page) is never a message.
+const looksLikeHtml = (text) => /^\s*</.test(text) || /<html[\s>]/i.test(text)
+
 function validationMessage(data) {
   if (typeof data?.detail === 'string') return data.detail
-  if (typeof data === 'string') return data
+  if (typeof data === 'string') return looksLikeHtml(data) ? '' : data
   if (Array.isArray(data) || (typeof data === 'object' && data !== null)) {
     return joinMessages(collectMessages(data, null, [])) || GENERIC
   }
@@ -106,6 +109,9 @@ export function apiErrorMessage(error) {
     return message || 'This looks like a duplicate submission. Please refresh and try again.'
   }
   if (status >= 500) return 'Something went wrong on our side. Please try again.'
+  if (status === 404 && (typeof data !== 'object' || data === null || typeof data.detail !== 'string')) {
+    return "The server doesn't have this yet. If the app was just updated, restart the server and try again."
+  }
   const message = validationMessage(data)
   return message || GENERIC
 }
